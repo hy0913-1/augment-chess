@@ -1,4 +1,4 @@
-// Silver / Gold / Prism Augments inspired by LoL Arena & ARAM Augments
+// Silver / Gold / Prism Augments inspired by LoL Arena & ARAM Augments (30 Total)
 
 export const AUGMENT_TIERS = {
   silver: { label: '실버', color: '#cbd5e1', badge: 'SILVER' },
@@ -7,7 +7,7 @@ export const AUGMENT_TIERS = {
 };
 
 export const AUGMENTS = [
-  // ================= SILVER (8) =================
+  // ================= SILVER (10) =================
   {
     id: 'swift_pawns',
     tier: 'silver',
@@ -28,6 +28,20 @@ export const AUGMENTS = [
     icon: '↩️',
     name: '전술적 후퇴',
     desc: '모든 폰이 뒤로 1칸 후퇴할 수 있습니다. (단, 후퇴로는 잡기 불가)'
+  },
+  {
+    id: 'phalanx',
+    tier: 'silver',
+    icon: '🛡️',
+    name: '측면 보병',
+    desc: '모든 폰이 좌우 옆 빈 칸으로도 1칸 이동할 수 있습니다. (이동 전용)'
+  },
+  {
+    id: 'vanguard',
+    tier: 'silver',
+    icon: '🚩',
+    name: '선봉대 진군',
+    desc: '획득 즉시 앞 칸이 비어 있는 내 모든 폰이 자동으로 1칸 전진합니다.'
   },
   {
     id: 'royal_step',
@@ -60,18 +74,18 @@ export const AUGMENTS = [
   {
     id: 'iron_pawn',
     tier: 'silver',
-    icon: '🛡️',
+    icon: '🪨',
     name: '강철 방패',
     desc: '내 폰이 상대 폰의 대각선 공격에 잡히지 않습니다. (다른 기물로는 포획 가능)'
   },
 
-  // ================= GOLD (7) =================
+  // ================= GOLD (10) =================
   {
     id: 'zhonya',
     tier: 'gold',
     icon: '⏳',
     name: '존야의 모래시계',
-    desc: '내 킹이 잡히거나 체크메이트 당할 위기에 1회 한정으로 무적 발동해 살아남습니다.'
+    desc: '내 킹이 체크메이트 당할 위기에 1회 한정으로 무적 발동해 살아남습니다.'
   },
   {
     id: 'shockwave',
@@ -97,11 +111,32 @@ export const AUGMENTS = [
     desc: '룩이 상대 폰을 잡은 뒤 멈추지 않고 그 뒤 칸까지 직진해 이동·공격할 수 있습니다.'
   },
   {
+    id: 'sniper_bishop',
+    tier: 'gold',
+    icon: '🎯',
+    name: '저격수',
+    desc: '비숍이 대각선 이동 시 아군·적군 구분 없이 기물 1개를 뛰어넘어 이동·공격할 수 있습니다.'
+  },
+  {
     id: 'vampiric_queen',
     tier: 'gold',
     icon: '🦇',
     name: '피의 소환',
     desc: '퀸이 상대 기물을 잡으면 착지 칸 주변의 가장 가까운 빈 칸에 내 폰 1기를 소환합니다.'
+  },
+  {
+    id: 'martyr',
+    tier: 'gold',
+    icon: '💣',
+    name: '최후의 저항',
+    desc: '내 퀸 또는 룩이 상대에게 잡히면, 공격한 상대 기물(킹 제외)도 함께 제거됩니다.'
+  },
+  {
+    id: 'midas_touch',
+    tier: 'gold',
+    icon: '🪙',
+    name: '미다스의 손',
+    desc: '상대 주요 기물(폰 제외)을 잡을 때마다 가장 전진한 내 폰 1기가 나이트로 진화합니다.'
   },
   {
     id: 'teleport_swap',
@@ -120,7 +155,7 @@ export const AUGMENTS = [
     desc: '폰이 끝줄에 도달하기 2칸 전(백 6행 / 흑 3행)에 도착해도 즉시 승급합니다.'
   },
 
-  // ================= PRISM (6) =================
+  // ================= PRISM (10) =================
   {
     id: 'double_action',
     tier: 'prism',
@@ -139,8 +174,15 @@ export const AUGMENTS = [
     id: 'archmage',
     tier: 'prism',
     icon: '🔮',
-    name: '여왕의 각성',
+    name: '비숍의 각성',
     desc: '내 모든 비숍이 나이트처럼 L자 이동·공격도 함께 사용할 수 있습니다.'
+  },
+  {
+    id: 'amazon_queen',
+    tier: 'prism',
+    icon: '👸',
+    name: '여왕의 분노',
+    desc: '내 퀸이 기존 이동에 더해 나이트처럼 L자 점프 이동·공격도 사용할 수 있습니다.'
   },
   {
     id: 'atomic_knight',
@@ -155,6 +197,27 @@ export const AUGMENTS = [
     icon: '👥',
     name: '그림자 분신',
     desc: '내 룩 또는 비숍이 처음 잡힐 때 1회 한정으로 내 킹 주변 빈 칸에 폰 2기를 소환합니다.'
+  },
+  {
+    id: 'immortal_rook',
+    tier: 'prism',
+    icon: '🏯',
+    name: '불멸의 성채',
+    desc: '내 룩이 처음 잡힐 때 1회 한정으로 파괴되지 않고 내 킹 주변 빈 칸으로 귀환합니다.'
+  },
+  {
+    id: 'clone_army',
+    tier: 'prism',
+    icon: '🪖',
+    name: '무한 증식',
+    desc: '4턴마다 내 턴이 끝날 때 내 킹 주변 빈 칸에 아군 폰 1기가 자동으로 소환됩니다.'
+  },
+  {
+    id: 'warlord_king',
+    tier: 'prism',
+    icon: '🦁',
+    name: '전장의 군주',
+    desc: '내 킹이 나이트처럼 L자 점프 이동·공격도 함께 사용할 수 있습니다.'
   },
   {
     id: 'executioner',
@@ -173,7 +236,6 @@ export function rollAugmentChoices(ownedIds = [], count = 3, forcedTier = null) 
   const pool = AUGMENTS.filter((a) => !ownedIds.includes(a.id));
   if (pool.length === 0) return [];
 
-  // Weighted tier roll if not forced: Silver 50%, Gold 33%, Prism 17%
   const pickOne = (candidates) => candidates[Math.floor(Math.random() * candidates.length)];
   const chosen = [];
   const used = new Set();
@@ -182,7 +244,7 @@ export function rollAugmentChoices(ownedIds = [], count = 3, forcedTier = null) 
     let tier = forcedTier;
     if (!tier) {
       const r = Math.random();
-      tier = r < 0.50 ? 'silver' : r < 0.83 ? 'gold' : 'prism';
+      tier = r < 0.45 ? 'silver' : r < 0.80 ? 'gold' : 'prism';
     }
     let candidates = pool.filter((a) => a.tier === tier && !used.has(a.id));
     if (candidates.length === 0) {
