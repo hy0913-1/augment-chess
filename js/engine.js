@@ -1,0 +1,918 @@
+import { getAugmentById, rollAugmentChoices } from './augments.js';
+
+export const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+export const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+
+export function createInitialBoard() {
+  const board = Array.from({ length: 8 }, () => Array(8).fill(null));
+  const back = ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'];
+  for (let c = 0; c < 8; c++) {
+    board[0][c] = { type: back[c], color: 'b', moved: false };
+    board[1][c] = { type: 'p', color: 'b', moved: false };
+    board[6][c] = { type: 'p', color: 'w', moved: false };
+    board[7][c] = { type: back[c], color: 'w', moved: false };
+  }
+  return board;
+}
+
+export function cloneBoard(board) {
+  return board.map((row) => row.map((cell) => (cell ? { ...cell } : null)));
+}
+
+export function inBounds(r, c) {
+  return r >= 0 && r < 8 && c >= 0 && c < 8;
+}
+
+export function oppColor(color) {
+  return color === 'w' ? 'b' : 'w';
+}
+
+export class AugmentChessEngine {
+  constructor() {
+    this.reset();
+  }
+
+  reset() {
+    this.board = createInitialBoard();
+    this.turn = 'w';
+    this.plyCount = 0;
+    this.turnCounts = { w: 0, b: 0 };
+    this.augments = { w: [], b: [] };
+    this.rerolls = { w: 2, b: 2 };
+    this.augmentState = {
+      w: this._initAugState(),
+      b: this._initAugState()
+    };
+    this.enPassant = null; // { r, c, pawnR, pawnC }
+    this.castling = {
+      w: { k: true, q: true },
+      b: { k: true, q: true }
+    };
+    this.captured = { w: [], b: [] };
+    this.history = [];
+    this.gameOver = null;
+    this.pendingPromotion = null;
+    this.pendingAugment = null;
+    this.bonusMoveMode = null; // null | 'double_action' | 'executioner'
+    this.bonusPiecePos = null; // { r, c }
+    this.activeSkillMode = null; // null | 'flash_select' | 'flash_dest' | 'swap_select'
+    this.activeSkillSource = null;
+
+    // Initial augment draft for White
+    this.triggerAugmentDraft('w');
+  }
+
+  _initAugState() {
+    return {
+      zhonyaUsed: false,
+      invulnerable: false,
+      shadowCloneUsed: false,
+      flashCooldown: 0,
+      swapCooldown: 0,
+      doubleActionCooldown: 0,
+      flashUsedThisTurn: false,
+      swapUsedThisTurn: false
+    };
+  }
+
+  hasAugment(color, id) {
+    return this.augments[color].includes(id);
+  }
+
+  triggerAugmentDraft(color) {
+    const owned = this.augments[color];
+    if (owned.length >= 4) return false;
+    const choices = rollAugmentChoices(owned, 3);
+    if (choices.length === 0) return false;
+    this.pendingAugment = { color, choices };
+    return true;
+  }
+
+  rerollAugmentDraft() {
+    if (!this.pendingAugment) return false;
+    const { color, choices } = this.pendingAugment;
+    if (this.rerolls[color] <= 0) return false;
+    this.rerolls[color]--;
+    const exclude = [...this.augments[color], ...choices.map((c) => c.id)];
+    let next = rollAugmentChoices(exclude, 3);
+    if (next.length < 3) {
+      next = rollAugmentChoices(this.augments[color], 3);
+    }
+    this.pendingAugment = { color, choices: next };
+    return true;
+  }
+
+  pickAugment(augmentId) {
+    if (!this.pendingAugment) return null;
+    const { color } = this.pendingAugment;
+    const aug = getAugmentById(augmentId);
+    if (!aug) return null;
+
+    this.augments[color].push(augmentId);
+    this.pendingAugment = null;
+    const effects = [];
+
+    // Immediate on-pick effects
+    if (augmentId === 'royal_guard') {
+      const spawned = this._spawnNearKing(color, 'n', 2);
+      if (spawned > 0) {
+        effects.push({
+          type: 'augment',
+          color,
+          icon: aug.icon,
+          text: `${color === 'w' ? '백' : '흑'} 왕의 친위대 발동! 나이트 ${spawned}기 소환`
+        });
+      }
+    }
+
+    // If game just started and Black hasn't picked initial augment yet
+    if (this.plyCount === 0 && color === 'w' && this.augments.b.length === 0) {
+      this.triggerAugmentDraft('b');
+    }
+
+    return { aug, effects };
+  }
+
+  findKing(color, board = this.board) {
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const p = board[r][c];
+        if (p && p.color === color && p.type === 'k') return { r, c };
+      }
+    }
+    return null;
+  }
+
+  _spawnNearKing(color, pieceType, count) {
+    const king = this.findKing(color);
+    if (!king) return 0;
+    const dirs = [
+      [-1, 0], [1, 0], [0, -1], [0, 1],
+      [-1, -1], [-1, 1], [1, -1], [1, 1]
+    ];
+    let spawned = 0;
+    for (const [dr, dc] of dirs) {
+      if (spawned >= count) break;
+      const nr = king.r + dr;
+      const nc = king.c + dc;
+      if (inBounds(nr, nc) && !this.board[nr][nc]) {
+        this.board[nr][nc] = { type: pieceType, color, moved: true };
+        spawned++;
+      }
+    }
+    return spawned;
+  }
+
+  _spawnNearestEmpty(r, c, color, pieceType) {
+    for (let dist = 1; dist <= 3; dist++) {
+      for (let dr = -dist; dr <= dist; dr++) {
+        for (let dc = -dist; dc <= dist; dc++) {
+          if (Math.abs(dr) !== dist && Math.abs(dc) !== dist) continue;
+          const nr = r + dr;
+          const nc = c + dc;
+          if (inBounds(nr, nc) && !this.board[nr][nc]) {
+            this.board[nr][nc] = { type: pieceType, color, moved: true };
+            return { r: nr, c: nc };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  getPseudoMoves(r, c, board = this.board, forAttackCheck = false) {
+    const piece = board[r][c];
+    if (!piece) return [];
+    const color = piece.color;
+    const enemy = oppColor(color);
+    const moves = [];
+
+    const canCaptureTarget = (target) => {
+      if (!target || target.color === color) return false;
+      if (target.type === 'k' && this.augmentState[enemy].invulnerable) return false;
+      if (piece.type === 'p' && target.type === 'p' && this.hasAugment(enemy, 'iron_pawn')) {
+        return false;
+      }
+      return true;
+    };
+
+    const addSlide = (dirs, maxSteps = 7) => {
+      const canGhost =
+        this.hasAugment(color, 'ghost') && (piece.type === 'r' || piece.type === 'b');
+      const canRookCharge =
+        this.hasAugment(color, 'rook_charge') && piece.type === 'r';
+
+      for (const [dr, dc] of dirs) {
+        let passedAlly = false;
+        let chargedPawnPos = null;
+
+        for (let step = 1; step <= maxSteps; step++) {
+          const nr = r + dr * step;
+          const nc = c + dc * step;
+          if (!inBounds(nr, nc)) break;
+          const target = board[nr][nc];
+
+          if (!target) {
+            moves.push({
+              fromR: r, fromC: c, toR: nr, toC: nc,
+              extraCapture: chargedPawnPos ? { ...chargedPawnPos } : null
+            });
+          } else if (target.color === color) {
+            if (canGhost && !passedAlly && !chargedPawnPos) {
+              passedAlly = true;
+              continue;
+            }
+            break;
+          } else {
+            if (canCaptureTarget(target)) {
+              moves.push({
+                fromR: r, fromC: c, toR: nr, toC: nc,
+                capture: target,
+                extraCapture: chargedPawnPos ? { ...chargedPawnPos } : null
+              });
+            }
+            // Rook charge: pass through 1 enemy pawn and keep sliding
+            if (canRookCharge && target.type === 'p' && !chargedPawnPos && !forAttackCheck) {
+              chargedPawnPos = { r: nr, c: nc };
+              continue;
+            }
+            break;
+          }
+        }
+      }
+    };
+
+    const addJumps = (offsets) => {
+      for (const [dr, dc] of offsets) {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (!inBounds(nr, nc)) continue;
+        const target = board[nr][nc];
+        if (!target) {
+          moves.push({ fromR: r, fromC: c, toR: nr, toC: nc });
+        } else if (canCaptureTarget(target)) {
+          moves.push({ fromR: r, fromC: c, toR: nr, toC: nc, capture: target });
+        }
+      }
+    };
+
+    if (piece.type === 'p') {
+      const dir = color === 'w' ? -1 : 1;
+      const startRow = color === 'w' ? 6 : 1;
+      const forward1 = r + dir;
+
+      if (!forAttackCheck) {
+        if (inBounds(forward1, c) && !board[forward1][c]) {
+          moves.push({ fromR: r, fromC: c, toR: forward1, toC: c });
+          const canDouble = r === startRow || this.hasAugment(color, 'swift_pawns');
+          const forward2 = r + dir * 2;
+          if (canDouble && inBounds(forward2, c) && !board[forward2][c]) {
+            moves.push({
+              fromR: r, fromC: c, toR: forward2, toC: c,
+              doublePawnPush: Math.abs(forward2 - r) === 2
+            });
+          }
+        }
+        // Tactical retreat
+        if (this.hasAugment(color, 'retreat')) {
+          const back1 = r - dir;
+          if (inBounds(back1, c) && !board[back1][c]) {
+            moves.push({ fromR: r, fromC: c, toR: back1, toC: c });
+          }
+        }
+      }
+
+      // Diagonal captures
+      for (const dc of [-1, 1]) {
+        const nr = r + dir;
+        const nc = c + dc;
+        if (!inBounds(nr, nc)) continue;
+        const target = board[nr][nc];
+        if (forAttackCheck) {
+          if (!target || canCaptureTarget(target)) {
+            moves.push({ fromR: r, fromC: c, toR: nr, toC: nc, capture: target || undefined });
+          }
+        } else {
+          if (canCaptureTarget(target)) {
+            moves.push({ fromR: r, fromC: c, toR: nr, toC: nc, capture: target });
+          } else if (
+            this.enPassant &&
+            this.enPassant.r === nr &&
+            this.enPassant.c === nc
+          ) {
+            const epPawn = board[this.enPassant.pawnR][this.enPassant.pawnC];
+            if (epPawn && canCaptureTarget(epPawn)) {
+              moves.push({
+                fromR: r, fromC: c, toR: nr, toC: nc,
+                capture: epPawn,
+                enPassantCapture: { r: this.enPassant.pawnR, c: this.enPassant.pawnC }
+              });
+            }
+          }
+        }
+      }
+    } else if (piece.type === 'n') {
+      addJumps([
+        [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+        [1, -2], [1, 2], [2, -1], [2, 1]
+      ]);
+      if (this.hasAugment(color, 'knight_dash')) {
+        addJumps([[-2, 0], [2, 0], [0, -2], [0, 2]]);
+      }
+    } else if (piece.type === 'b') {
+      addSlide([[-1, -1], [-1, 1], [1, -1], [1, 1]]);
+      if (this.hasAugment(color, 'bishop_sidestep')) {
+        addJumps([[-1, 0], [1, 0], [0, -1], [0, 1]]);
+      }
+      if (this.hasAugment(color, 'archmage')) {
+        addJumps([
+          [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+          [1, -2], [1, 2], [2, -1], [2, 1]
+        ]);
+      }
+    } else if (piece.type === 'r') {
+      addSlide([[-1, 0], [1, 0], [0, -1], [0, 1]]);
+    } else if (piece.type === 'q') {
+      addSlide([
+        [-1, 0], [1, 0], [0, -1], [0, 1],
+        [-1, -1], [-1, 1], [1, -1], [1, 1]
+      ]);
+    } else if (piece.type === 'k') {
+      const maxK = this.hasAugment(color, 'royal_step') ? 2 : 1;
+      addSlide(
+        [
+          [-1, 0], [1, 0], [0, -1], [0, 1],
+          [-1, -1], [-1, 1], [1, -1], [1, 1]
+        ],
+        maxK
+      );
+    }
+
+    return moves;
+  }
+
+  isSquareAttacked(r, c, byColor, board = this.board) {
+    for (let rr = 0; rr < 8; rr++) {
+      for (let cc = 0; cc < 8; cc++) {
+        const p = board[rr][cc];
+        if (!p || p.color !== byColor) continue;
+        const moves = this.getPseudoMoves(rr, cc, board, true);
+        if (moves.some((m) => m.toR === r && m.toC === c)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  isInCheck(color, board = this.board) {
+    if (this.augmentState[color].invulnerable) return false;
+    const king = this.findKing(color, board);
+    if (!king) return false;
+    return this.isSquareAttacked(king.r, king.c, oppColor(color), board);
+  }
+
+  _simulateMoveOnBoard(board, move) {
+    const sim = cloneBoard(board);
+    const piece = sim[move.fromR][move.fromC];
+    sim[move.fromR][move.fromC] = null;
+    if (move.enPassantCapture) {
+      sim[move.enPassantCapture.r][move.enPassantCapture.c] = null;
+    }
+    if (move.extraCapture) {
+      sim[move.extraCapture.r][move.extraCapture.c] = null;
+    }
+    sim[move.toR][move.toC] = { ...piece, moved: true };
+    if (move.castle) {
+      const rook = sim[move.castle.rookFromR][move.castle.rookFromC];
+      sim[move.castle.rookFromR][move.castle.rookFromC] = null;
+      sim[move.castle.rookToR][move.castle.rookToC] = { ...rook, moved: true };
+    }
+    return sim;
+  }
+
+  getLegalMoves(r, c) {
+    if (this.gameOver || this.pendingAugment || this.pendingPromotion) return [];
+    const piece = this.board[r][c];
+    if (!piece || piece.color !== this.turn) return [];
+
+    // Bonus move restrictions
+    if (this.bonusMoveMode === 'executioner') {
+      if (!this.bonusPiecePos || this.bonusPiecePos.r !== r || this.bonusPiecePos.c !== c) {
+        return [];
+      }
+    } else if (this.bonusMoveMode === 'double_action') {
+      if (this.bonusPiecePos && this.bonusPiecePos.r === r && this.bonusPiecePos.c === c) {
+        return [];
+      }
+    }
+
+    let pseudo = this.getPseudoMoves(r, c, this.board, false);
+
+    // Castling
+    if (piece.type === 'k' && !piece.moved && !this.isInCheck(piece.color)) {
+      const row = piece.color === 'w' ? 7 : 0;
+      const enemy = oppColor(piece.color);
+      if (r === row && c === 4) {
+        // Kingside
+        if (
+          this.castling[piece.color].k &&
+          !this.board[row][5] &&
+          !this.board[row][6] &&
+          this.board[row][7]?.type === 'r' &&
+          this.board[row][7]?.color === piece.color &&
+          !this.board[row][7]?.moved &&
+          !this.isSquareAttacked(row, 5, enemy) &&
+          !this.isSquareAttacked(row, 6, enemy)
+        ) {
+          pseudo.push({
+            fromR: row, fromC: 4, toR: row, toC: 6,
+            castle: { rookFromR: row, rookFromC: 7, rookToR: row, rookToC: 5, side: 'k' }
+          });
+        }
+        // Queenside
+        if (
+          this.castling[piece.color].q &&
+          !this.board[row][3] &&
+          !this.board[row][2] &&
+          !this.board[row][1] &&
+          this.board[row][0]?.type === 'r' &&
+          this.board[row][0]?.color === piece.color &&
+          !this.board[row][0]?.moved &&
+          !this.isSquareAttacked(row, 3, enemy) &&
+          !this.isSquareAttacked(row, 2, enemy)
+        ) {
+          pseudo.push({
+            fromR: row, fromC: 4, toR: row, toC: 2,
+            castle: { rookFromR: row, rookFromC: 0, rookToR: row, rookToC: 3, side: 'q' }
+          });
+        }
+      }
+    }
+
+    // Executioner bonus move cannot capture
+    if (this.bonusMoveMode === 'executioner') {
+      pseudo = pseudo.filter((m) => !m.capture && !m.extraCapture);
+    }
+
+    // Filter moves that leave own king in check
+    return pseudo.filter((m) => {
+      const sim = this._simulateMoveOnBoard(this.board, m);
+      return !this.isInCheck(piece.color, sim);
+    });
+  }
+
+  getAllLegalMoves(color) {
+    const all = [];
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        if (this.board[r][c]?.color === color) {
+          all.push(...this.getLegalMoves(r, c));
+        }
+      }
+    }
+    return all;
+  }
+
+  _needsPromotion(piece, toR) {
+    if (piece.type !== 'p') return false;
+    if (piece.color === 'w') {
+      return toR === 0 || (this.hasAugment('w', 'early_promotion') && toR <= 2);
+    }
+    return toR === 7 || (this.hasAugment('b', 'early_promotion') && toR >= 5);
+  }
+
+  applyMove(move, promoChoice = null) {
+    const color = this.turn;
+    const enemy = oppColor(color);
+    const piece = this.board[move.fromR][move.fromC];
+    if (!piece) return null;
+
+    const effects = [];
+    const capturedList = [];
+    let isCapture = false;
+
+    // Move piece
+    this.board[move.fromR][move.fromC] = null;
+
+    if (move.enPassantCapture) {
+      const ep = this.board[move.enPassantCapture.r][move.enPassantCapture.c];
+      if (ep) capturedList.push(ep);
+      this.board[move.enPassantCapture.r][move.enPassantCapture.c] = null;
+      isCapture = true;
+    }
+
+    if (move.extraCapture) {
+      const ex = this.board[move.extraCapture.r][move.extraCapture.c];
+      if (ex) capturedList.push(ex);
+      this.board[move.extraCapture.r][move.extraCapture.c] = null;
+      isCapture = true;
+      effects.push({
+        type: 'augment',
+        color,
+        icon: '🚂',
+        text: '공성 전차 발동! 적 폰을 돌파하며 제거했습니다.'
+      });
+    }
+
+    const destTarget = this.board[move.toR][move.toC];
+    if (destTarget) {
+      capturedList.push(destTarget);
+      isCapture = true;
+    }
+
+    this.board[move.toR][move.toC] = { ...piece, moved: true };
+
+    // Castling rook move
+    if (move.castle) {
+      const rook = this.board[move.castle.rookFromR][move.castle.rookFromC];
+      this.board[move.castle.rookFromR][move.castle.rookFromC] = null;
+      this.board[move.castle.rookToR][move.castle.rookToC] = { ...rook, moved: true };
+    }
+
+    // Update castling rights
+    if (piece.type === 'k') {
+      this.castling[color].k = false;
+      this.castling[color].q = false;
+    } else if (piece.type === 'r') {
+      if (move.fromC === 0) this.castling[color].q = false;
+      if (move.fromC === 7) this.castling[color].k = false;
+    }
+    if (destTarget?.type === 'r') {
+      if (move.toC === 0) this.castling[enemy].q = false;
+      if (move.toC === 7) this.castling[enemy].k = false;
+    }
+
+    // En passant tracking
+    if (piece.type === 'p' && move.doublePawnPush) {
+      const midR = (move.fromR + move.toR) / 2;
+      this.enPassant = { r: midR, c: move.toC, pawnR: move.toR, pawnC: move.toC };
+    } else {
+      this.enPassant = null;
+    }
+
+    // Record captured pieces & trigger capture augments
+    for (const cap of capturedList) {
+      this.captured[color].push(cap.type);
+    }
+
+    // Bounty Hunter
+    if (isCapture && this.hasAugment(color, 'bounty_hunter')) {
+      if (this.rerolls[color] < 4) {
+        this.rerolls[color]++;
+      }
+      effects.push({
+        type: 'bounty',
+        color,
+        icon: '💰',
+        text: '현상금 사냥꾼! +15초 & 리롤 +1'
+      });
+    }
+
+    // Shockwave (Knight capture clears orthogonal enemy pawns)
+    if (isCapture && piece.type === 'n' && this.hasAugment(color, 'shockwave')) {
+      let shocked = 0;
+      for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const nr = move.toR + dr;
+        const nc = move.toC + dc;
+        if (inBounds(nr, nc)) {
+          const adj = this.board[nr][nc];
+          if (adj && adj.color === enemy && adj.type === 'p') {
+            this.board[nr][nc] = null;
+            this.captured[color].push('p');
+            shocked++;
+          }
+        }
+      }
+      if (shocked > 0) {
+        effects.push({
+          type: 'augment',
+          color,
+          icon: '💥',
+          text: `충격파! 주변 적 폰 ${shocked}기 제거`
+        });
+      }
+    }
+
+    // Vampiric Queen
+    if (isCapture && piece.type === 'q' && this.hasAugment(color, 'vampiric_queen')) {
+      const pos = this._spawnNearestEmpty(move.toR, move.toC, color, 'p');
+      if (pos) {
+        effects.push({
+          type: 'augment',
+          color,
+          icon: '🦇',
+          text: '피의 소환! 퀸 주변에 폰 1기 소환'
+        });
+      }
+    }
+
+    // Shadow Clone (defender's first rook/bishop capture)
+    if (
+      destTarget &&
+      (destTarget.type === 'r' || destTarget.type === 'b') &&
+      this.hasAugment(enemy, 'shadow_clone') &&
+      !this.augmentState[enemy].shadowCloneUsed
+    ) {
+      this.augmentState[enemy].shadowCloneUsed = true;
+      const spawned = this._spawnNearKing(enemy, 'p', 2);
+      if (spawned > 0) {
+        effects.push({
+          type: 'augment',
+          color: enemy,
+          icon: '👥',
+          text: `그림자 분신 발동! 킹 주변에 폰 ${spawned}기 소환`
+        });
+      }
+    }
+
+    // Atomic Knight (either attacker is atomic knight or captured piece is atomic knight)
+    const atomicAttack = isCapture && piece.type === 'n' && this.hasAugment(color, 'atomic_knight');
+    const atomicDefend = destTarget?.type === 'n' && this.hasAugment(enemy, 'atomic_knight');
+    if (atomicAttack || atomicDefend) {
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const nr = move.toR + dr;
+          const nc = move.toC + dc;
+          if (inBounds(nr, nc)) {
+            const p = this.board[nr][nc];
+            if (p && p.type !== 'k') {
+              this.captured[oppColor(p.color)].push(p.type);
+              this.board[nr][nc] = null;
+            }
+          }
+        }
+      }
+      effects.push({
+        type: 'augment',
+        color: atomicAttack ? color : enemy,
+        icon: '☢️',
+        text: '원자 기병 폭발! 주변 8칸 기물 소멸'
+      });
+    }
+
+    // Promotion check
+    const pieceNow = this.board[move.toR][move.toC];
+    if (pieceNow && this._needsPromotion(pieceNow, move.toR)) {
+      if (!promoChoice) {
+        this.pendingPromotion = {
+          r: move.toR,
+          c: move.toC,
+          color,
+          move,
+          isCapture,
+          effects
+        };
+        return { needsPromotion: true, effects };
+      }
+      this.board[move.toR][move.toC] = { type: promoChoice, color, moved: true };
+    }
+
+    return this._finalizeMove(move, piece, isCapture, promoChoice, effects);
+  }
+
+  completePromotion(promoType) {
+    if (!this.pendingPromotion) return null;
+    const { r, c, color, move, isCapture, effects } = this.pendingPromotion;
+    this.board[r][c] = { type: promoType, color, moved: true };
+    this.pendingPromotion = null;
+    return this._finalizeMove(move, { type: 'p', color }, isCapture, promoType, effects);
+  }
+
+  _buildSan(move, piece, isCapture, promoChoice, isCheck, isMate) {
+    if (move.castle) {
+      return move.castle.side === 'k' ? 'O-O' : 'O-O-O';
+    }
+    const pNames = { p: '', n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K' };
+    const fromFile = FILES[move.fromC];
+    const toSq = `${FILES[move.toC]}${8 - move.toR}`;
+    let san = pNames[piece.type];
+    if (piece.type === 'p' && isCapture) san += fromFile;
+    if (isCapture) san += 'x';
+    san += toSq;
+    if (promoChoice) san += `=${promoChoice.toUpperCase()}`;
+    if (isMate) san += '#';
+    else if (isCheck) san += '+';
+    return san;
+  }
+
+  _finalizeMove(move, origPiece, isCapture, promoChoice, effects) {
+    const color = this.turn;
+    const enemy = oppColor(color);
+    const st = this.augmentState[color];
+
+    // Check if bonus move should trigger (only if not already in bonus move)
+    let continueTurn = false;
+    if (!this.bonusMoveMode) {
+      if (
+        isCapture &&
+        this.hasAugment(color, 'executioner') &&
+        this.board[move.toR][move.toC] // piece survived atomic
+      ) {
+        this.bonusMoveMode = 'executioner';
+        this.bonusPiecePos = { r: move.toR, c: move.toC };
+        // Only grant if that piece actually has a legal non-capture move
+        if (this.getLegalMoves(move.toR, move.toC).length > 0) {
+          continueTurn = true;
+          effects.push({
+            type: 'augment',
+            color,
+            icon: '🩸',
+            text: '처형자 발동! 방금 움직인 기물로 1회 추가 이동 가능'
+          });
+        } else {
+          this.bonusMoveMode = null;
+          this.bonusPiecePos = null;
+        }
+      } else if (
+        this.hasAugment(color, 'double_action') &&
+        st.doubleActionCooldown === 0
+      ) {
+        st.doubleActionCooldown = 3;
+        this.bonusMoveMode = 'double_action';
+        this.bonusPiecePos = { r: move.toR, c: move.toC };
+        if (this.getAllLegalMoves(color).length > 0) {
+          continueTurn = true;
+          effects.push({
+            type: 'augment',
+            color,
+            icon: '⚔️',
+            text: '더블 액션! 다른 기물 1개를 추가로 이동하세요'
+          });
+        } else {
+          this.bonusMoveMode = null;
+          this.bonusPiecePos = null;
+        }
+      }
+    } else {
+      // Bonus move completed
+      this.bonusMoveMode = null;
+      this.bonusPiecePos = null;
+    }
+
+    if (!continueTurn) {
+      // End of player's turn
+      this.plyCount++;
+      this.turnCounts[color]++;
+      st.invulnerable = false; // Zhonya lasts until end of owner's next turn
+      st.flashUsedThisTurn = false;
+      st.swapUsedThisTurn = false;
+      if (st.flashCooldown > 0) st.flashCooldown--;
+      if (st.swapCooldown > 0) st.swapCooldown--;
+      if (st.doubleActionCooldown > 0) st.doubleActionCooldown--;
+
+      this.turn = enemy;
+    }
+
+    // Check & Checkmate / Stalemate evaluation for the active side
+    const targetColor = this.turn;
+    const inCheck = this.isInCheck(targetColor);
+    const legalNext = this.getAllLegalMoves(targetColor);
+    let isMate = false;
+
+    if (legalNext.length === 0) {
+      if (inCheck) {
+        // Zhonya check!
+        if (
+          this.hasAugment(targetColor, 'zhonya') &&
+          !this.augmentState[targetColor].zhonyaUsed
+        ) {
+          this.augmentState[targetColor].zhonyaUsed = true;
+          this.augmentState[targetColor].invulnerable = true;
+          effects.push({
+            type: 'augment',
+            color: targetColor,
+            icon: '⏳',
+            text: `${targetColor === 'w' ? '백' : '흑'} 존야의 모래시계 발동! 체크메이트 무효화 & 무적!`
+          });
+        } else {
+          isMate = true;
+          this.gameOver = {
+            winner: oppColor(targetColor),
+            reason: '체크메이트'
+          };
+        }
+      } else {
+        this.gameOver = {
+          winner: 'draw',
+          reason: '스테일메이트 (무승부)'
+        };
+      }
+    }
+
+    const san = this._buildSan(move, origPiece, isCapture, promoChoice, inCheck, isMate);
+    this.history.push({
+      san,
+      color,
+      from: { r: move.fromR, c: move.fromC },
+      to: { r: move.toR, c: move.toC },
+      isCapture,
+      castle: !!move.castle,
+      promo: !!promoChoice,
+      inCheck,
+      isMate
+    });
+
+    // Trigger periodic augment draft every 6 completed turns per player (turn 6, 12, 18)
+    if (!continueTurn && !this.gameOver) {
+      const tc = this.turnCounts[this.turn];
+      if (tc > 0 && tc % 6 === 0 && this.augments[this.turn].length < 4) {
+        this.triggerAugmentDraft(this.turn);
+      }
+    }
+
+    return {
+      needsPromotion: false,
+      san,
+      isCapture,
+      castle: !!move.castle,
+      promo: !!promoChoice,
+      inCheck,
+      isMate,
+      continueTurn,
+      effects
+    };
+  }
+
+  // Active Skills: Flash & Teleport Swap
+  canUseFlash(color) {
+    return (
+      !this.gameOver &&
+      !this.pendingAugment &&
+      !this.pendingPromotion &&
+      this.turn === color &&
+      !this.bonusMoveMode &&
+      this.hasAugment(color, 'flash') &&
+      this.augmentState[color].flashCooldown === 0 &&
+      !this.augmentState[color].flashUsedThisTurn
+    );
+  }
+
+  executeFlash(fromR, fromC, toR, toC) {
+    const color = this.turn;
+    if (!this.canUseFlash(color)) return false;
+    const p = this.board[fromR][fromC];
+    if (!p || p.color !== color) return false;
+    if (Math.abs(fromR - toR) + Math.abs(fromC - toC) !== 1) return false;
+    if (this.board[toR][toC]) return false;
+
+    const sim = cloneBoard(this.board);
+    sim[toR][toC] = { ...p, moved: true };
+    sim[fromR][fromC] = null;
+    if (this.isInCheck(color, sim)) return false;
+
+    this.board = sim;
+    this.augmentState[color].flashCooldown = 4;
+    this.augmentState[color].flashUsedThisTurn = true;
+    return true;
+  }
+
+  canUseSwap(color) {
+    return (
+      !this.gameOver &&
+      !this.pendingAugment &&
+      !this.pendingPromotion &&
+      this.turn === color &&
+      !this.bonusMoveMode &&
+      this.hasAugment(color, 'teleport_swap') &&
+      this.augmentState[color].swapCooldown === 0 &&
+      !this.augmentState[color].swapUsedThisTurn
+    );
+  }
+
+  executeSwap(targetR, targetC) {
+    const color = this.turn;
+    if (!this.canUseSwap(color)) return false;
+    const king = this.findKing(color);
+    if (!king) return false;
+    const target = this.board[targetR][targetC];
+    if (!target || target.color !== color || (target.type !== 'r' && target.type !== 'n')) {
+      return false;
+    }
+
+    const sim = cloneBoard(this.board);
+    const kPiece = sim[king.r][king.c];
+    sim[king.r][king.c] = { ...target, moved: true };
+    sim[targetR][targetC] = { ...kPiece, moved: true };
+    if (this.isInCheck(color, sim)) return false;
+
+    this.board = sim;
+    this.augmentState[color].swapCooldown = 5;
+    this.augmentState[color].swapUsedThisTurn = true;
+    return true;
+  }
+
+  getMaterialAdvantage() {
+    let w = 0;
+    let b = 0;
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const p = this.board[r][c];
+        if (!p) continue;
+        if (p.color === 'w') w += PIECE_VALUES[p.type];
+        else b += PIECE_VALUES[p.type];
+      }
+    }
+    return { w: w - b, b: b - w };
+  }
+}
