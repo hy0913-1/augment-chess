@@ -325,6 +325,25 @@ function renderPlayerBars() {
       btn.addEventListener('click', () => toggleSkill('swap_pick'));
       skillEl.appendChild(btn);
     }
+    if (engine.hasAugment(c, 'holy_nova')) {
+      const btn = document.createElement('button');
+      btn.className = 'skill-btn';
+      btn.disabled = !engine.canUseHolyNova(c);
+      btn.textContent = st.holyNovaCooldown > 0 ? `☀️ ${st.holyNovaCooldown}턴` : '☀️ 폭발';
+      btn.addEventListener('click', () => {
+        const removed = engine.executeHolyNova();
+        if (removed > 0) {
+          soundFX.augmentTrigger();
+          showToast(`☀️ 신성 폭발! 킹 주변 적 기물 ${removed}기 제거!`);
+          state.selected = null;
+          state.legalMoves = [];
+          render();
+        } else {
+          showToast('☀️ 킹 주변 8칸에 제거할 적 기물이 없습니다.');
+        }
+      });
+      skillEl.appendChild(btn);
+    }
   }
 
   updateClocksUI();

@@ -1,4 +1,4 @@
-// Silver / Gold / Prism Augments inspired by LoL Arena & ARAM Augments (30 Total)
+// Silver / Gold / Prism Augments inspired by LoL Arena & ARAM Augments (45 Total)
 
 export const AUGMENT_TIERS = {
   silver: { label: '실버', color: '#cbd5e1', badge: 'SILVER' },
@@ -78,6 +78,41 @@ export const AUGMENTS = [
     name: '강철 방패',
     desc: '내 폰이 상대 폰의 대각선 공격에 잡히지 않습니다. (다른 기물로는 포획 가능)'
   },
+  {
+    id: 'diagonal_pawn',
+    tier: 'silver',
+    icon: '↗️',
+    name: '대각선 행군',
+    desc: '모든 폰이 앞 대각선 빈 칸으로도 1칸 전진 이동할 수 있습니다.'
+  },
+  {
+    id: 'long_knight',
+    tier: 'silver',
+    icon: '🦄',
+    name: '장거리 기병',
+    desc: '나이트가 기존 이동에 더해 3×1 장거리 L자 점프 이동·공격도 가능합니다.'
+  },
+  {
+    id: 'reinforcements',
+    tier: 'silver',
+    icon: '📯',
+    name: '지원군',
+    desc: '획득 즉시 내 킹 주변 빈 칸에 아군 폰 2기를 소환합니다.'
+  },
+  {
+    id: 'agile_rook',
+    tier: 'silver',
+    icon: '🦀',
+    name: '기민한 룩',
+    desc: '룩이 직선 이동에 더해 대각선 인접 1칸으로도 이동·공격할 수 있습니다.'
+  },
+  {
+    id: 'lucky_reroll',
+    tier: 'silver',
+    icon: '🎲',
+    name: '도박사의 주사위',
+    desc: '즉시 리롤 +3회를 얻고, 상대 기물을 잡을 때마다 35% 확률로 리롤 +1회를 얻습니다.'
+  },
 
   // ================= GOLD (10) =================
   {
@@ -154,6 +189,41 @@ export const AUGMENTS = [
     name: '조기 승급',
     desc: '폰이 끝줄에 도달하기 2칸 전(백 6행 / 흑 3행)에 도착해도 즉시 승급합니다.'
   },
+  {
+    id: 'berserk_pawn',
+    tier: 'gold',
+    icon: '🪓',
+    name: '광전사 폰',
+    desc: '모든 폰이 앞 대각선뿐 아니라 좌우 옆 칸의 적 기물도 공격·포획할 수 있습니다.'
+  },
+  {
+    id: 'king_immune_pawn',
+    tier: 'gold',
+    icon: '🛡️',
+    name: '왕의 위엄',
+    desc: '내 킹이 상대 폰의 공격을 받지 않으며, 상대 폰에게 잡히지 않습니다.'
+  },
+  {
+    id: 'cannon_rook',
+    tier: 'gold',
+    icon: '💣',
+    name: '대포',
+    desc: '룩이 직선상의 기물 1개를 뛰어넘어 그 뒤에 있는 적 기물을 포획할 수 있습니다.'
+  },
+  {
+    id: 'phoenix_queen',
+    tier: 'gold',
+    icon: '🔥',
+    name: '불사조의 여왕',
+    desc: '내 퀸이 처음 잡힐 때 1회 한정으로 킹 주변에 비숍 1기 + 나이트 1기로 분열 부활합니다.'
+  },
+  {
+    id: 'bloodlust',
+    tier: 'gold',
+    icon: '🍷',
+    name: '피의 축제',
+    desc: '상대 기물을 잡을 때마다 내 모든 스킬 쿨타임이 1턴 감소하고 시계 +15초를 얻습니다.'
+  },
 
   // ================= PRISM (10) =================
   {
@@ -225,6 +295,43 @@ export const AUGMENTS = [
     icon: '🩸',
     name: '처형자',
     desc: '상대 기물을 잡은 기물은 그 턴에 즉시 1회 추가 이동할 수 있습니다. (연속 포획 불가)'
+  },
+  {
+    id: 'mirror_army',
+    tier: 'prism',
+    icon: '🪞',
+    name: '거울 소환',
+    desc: '4턴마다 상대 주요 기물(폰·킹 제외)을 잡으면 같은 종류의 아군 기물을 킹 주변에 소환합니다.'
+  },
+  {
+    id: 'blink_knight',
+    tier: 'prism',
+    icon: '🌌',
+    name: '차원 기병',
+    desc: '내 나이트가 보드 위 어느 빈 칸으로든 거리 제한 없이 순간이동할 수 있습니다. (이동 전용)'
+  },
+  {
+    id: 'holy_nova',
+    tier: 'prism',
+    icon: '☀️',
+    name: '신성 폭발',
+    desc: '5턴마다 액티브 스킬 사용 가능: 내 킹 주변 8칸의 모든 적 기물(킹 제외)을 즉시 제거합니다.',
+    active: true,
+    cooldown: 5
+  },
+  {
+    id: 'elite_vanguard',
+    tier: 'prism',
+    icon: '🎖️',
+    name: '정예 승급',
+    desc: '즉시 가장 전진한 내 폰 최대 2기가 룩 1기, 나이트 1기로 진화합니다.'
+  },
+  {
+    id: 'time_lord',
+    tier: 'prism',
+    icon: '⏱️',
+    name: '초월적 가속',
+    desc: '즉시 모든 쿨타임이 초기화되며, 이후 내 모든 스킬·증강 쿨타임이 2배 빠르게 감소합니다.'
   }
 ];
 
