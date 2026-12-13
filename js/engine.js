@@ -172,17 +172,26 @@ export class AugmentChessEngine {
   _spawnNearKing(color, pieceType, count) {
     const king = this.findKing(color);
     if (!king) return 0;
-    const dirs = [
-      [-1, 0], [1, 0], [0, -1], [0, 1],
-      [-1, -1], [-1, 1], [1, -1], [1, 1]
-    ];
+    const forward = color === 'w' ? -1 : 1;
     let spawned = 0;
-    for (const [dr, dc] of dirs) {
-      if (spawned >= count) break;
-      const nr = king.r + dr;
-      const nc = king.c + dc;
-      if (inBounds(nr, nc) && !this.board[nr][nc]) {
-        this.board[nr][nc] = { type: pieceType, color, moved: true };
+    for (let dist = 1; dist <= 7 && spawned < count; dist++) {
+      const candidates = [];
+      for (let dr = -dist; dr <= dist; dr++) {
+        for (let dc = -dist; dc <= dist; dc++) {
+          if (Math.abs(dr) !== dist && Math.abs(dc) !== dist) continue;
+          const nr = king.r + dr;
+          const nc = king.c + dc;
+          if (inBounds(nr, nc) && !this.board[nr][nc]) {
+            // Prefer squares closer to king's front/center
+            const score = (dr * forward > 0 ? 0 : 10) + Math.abs(dc);
+            candidates.push({ nr, nc, score });
+          }
+        }
+      }
+      candidates.sort((a, b) => a.score - b.score);
+      for (const pos of candidates) {
+        if (spawned >= count) break;
+        this.board[pos.nr][pos.nc] = { type: pieceType, color, moved: true };
         spawned++;
       }
     }
