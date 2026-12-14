@@ -303,7 +303,7 @@ export const AUGMENTS = [
     tier: 'prism',
     icon: '⚔️',
     name: '더블 액션',
-    desc: '3턴마다 한 턴에 서로 다른 두 기물을 연속으로 이동할 수 있습니다.'
+    desc: '4턴마다 한 턴에 서로 다른 두 기물을 연속으로 이동할 수 있습니다.'
   },
   {
     id: 'royal_guard',
@@ -366,7 +366,7 @@ export const AUGMENTS = [
     tier: 'prism',
     icon: '🩸',
     name: '처형자',
-    desc: '상대 기물을 잡은 기물은 그 턴에 즉시 1회 추가 이동할 수 있습니다. (연속 포획 불가)'
+    desc: '상대 기물을 잡은 기물은 50% 확률로 그 턴에 즉시 1회 추가 이동할 수 있습니다. (연속 포획 불가)'
   },
   {
     id: 'mirror_army',

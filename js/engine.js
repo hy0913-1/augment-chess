@@ -1287,7 +1287,8 @@ export class AugmentChessEngine {
       } else if (
         isCapture &&
         this.hasAugment(color, 'executioner') &&
-        this.board[move.toR][move.toC] // piece survived atomic
+        this.board[move.toR][move.toC] && // piece survived atomic
+        Math.random() < 0.5
       ) {
         this.bonusMoveMode = 'executioner';
         this.bonusPiecePos = { r: move.toR, c: move.toC };
@@ -1308,7 +1309,7 @@ export class AugmentChessEngine {
         this.hasAugment(color, 'double_action') &&
         st.doubleActionCooldown === 0
       ) {
-        st.doubleActionCooldown = 3;
+        st.doubleActionCooldown = 4;
         this.bonusMoveMode = 'double_action';
         this.bonusPiecePos = { r: move.toR, c: move.toC };
         if (this.getAllLegalMoves(color).length > 0) {
