@@ -1,10 +1,11 @@
-const CACHE_NAME = 'augment-chess-v6';
+const CACHE_NAME = 'augment-chess-v7';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.json',
   './icon.svg',
+  './js/pieces.js',
   './js/sound.js',
   './js/augments.js',
   './js/engine.js',

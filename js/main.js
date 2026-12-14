@@ -1,69 +1,65 @@
 import { AUGMENTS, AUGMENT_TIERS, getAugmentById } from './augments.js';
 import { AugmentChessEngine, FILES, oppColor } from './engine.js';
+import { getPieceSVG } from './pieces.js';
 import { soundFX } from './sound.js';
 
-// Clean Staunton-style SVG pieces (crisp on any tablet/retina screen)
-function getPieceSVG(type, color) {
-  const fill = color === 'w' ? '#ffffff' : '#1f2937';
-  const stroke = color === 'w' ? '#1f2937' : '#f3f4f6';
-  const detail = color === 'w' ? '#1f2937' : '#e5e7eb';
-
-  const shapes = {
-    p: `<circle cx="22.5" cy="14" r="5.5" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>
-        <path d="M16 22c0-2 3-3.5 6.5-3.5S29 20 29 22l-2 10H18l-2-10z" fill="${fill}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>
-        <rect x="12" y="33" width="21" height="5" rx="2" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>`,
-    r: `<path d="M11 10h4v4h4v-4h7v4h4v-4h4v7l-3 3v12l3 3v3H11v-3l3-3V20l-3-3v-7z" fill="${fill}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>
-        <line x1="14" y1="20" x2="31" y2="20" stroke="${detail}" stroke-width="1.8"/>`,
-    n: `<path d="M14 36h18v-4l-2-12c0-6-4-10-10-11l-2 3-5 3 2 4 4-1-3 7 3 2c-3 2-5 5-5 9z" fill="${fill}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>
-        <circle cx="20" cy="16" r="1.4" fill="${detail}"/>
-        <rect x="12" y="34" width="21" height="4" rx="1.5" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>`,
-    b: `<circle cx="22.5" cy="8.5" r="2.5" fill="${fill}" stroke="${stroke}" stroke-width="2"/>
-        <path d="M22.5 11.5c-5 4-7.5 9-6.5 15.5l-2 5h17l-2-5c1-6.5-1.5-11.5-6.5-15.5z" fill="${fill}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>
-        <line x1="19" y1="18" x2="26" y2="25" stroke="${detail}" stroke-width="2"/>
-        <rect x="12" y="33" width="21" height="5" rx="2" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>`,
-    q: `<circle cx="9" cy="14" r="2.2" fill="${fill}" stroke="${stroke}" stroke-width="1.8"/>
-        <circle cx="15.5" cy="10" r="2.2" fill="${fill}" stroke="${stroke}" stroke-width="1.8"/>
-        <circle cx="22.5" cy="8.5" r="2.2" fill="${fill}" stroke="${stroke}" stroke-width="1.8"/>
-        <circle cx="29.5" cy="10" r="2.2" fill="${fill}" stroke="${stroke}" stroke-width="1.8"/>
-        <circle cx="36" cy="14" r="2.2" fill="${fill}" stroke="${stroke}" stroke-width="1.8"/>
-        <path d="M10 16l4 16h17l4-16-6 7-6.5-11-6.5 11-6-7z" fill="${fill}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>
-        <rect x="12" y="33" width="21" height="5" rx="2" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>`,
-    k: `<path d="M22.5 6v8M18.5 10h8" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round"/>
-        <path d="M14 32c-3-4-4-9-2-13 2-3.5 6-4 10.5-1.5C27 15 31 15.5 33 19c2 4 1 9-2 13H14z" fill="${fill}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>
-        <rect x="12" y="33" width="21" height="5" rx="2" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>`
-  };
-
-  return `<svg viewBox="0 0 45 45" class="piece-svg ${color === 'b' && state.tabletop ? 'rotated-180' : ''}">${shapes[type]}</svg>`;
-}
-
 const CAPTURED_UNICODE = {
-  p: '♟', n: '♞', b: '♝', r: '♜', q: '♛', k: '♚'
+  p: '♟',
+  n: '♞',
+  b: '♝',
+  r: '♜',
+  q: '♛',
+  k: '♚'
 };
 
-const THEMES = ['theme-green', 'theme-wood', 'theme-blue'];
+const THEMES = [
+  { cls: 'theme-green', label: '그린' },
+  { cls: 'theme-wood', label: '월넛' },
+  { cls: 'theme-ice', label: '아이시' },
+  { cls: 'theme-obsidian', label: '옵시디언' },
+  { cls: 'theme-coral', label: '코랄' }
+];
 
 const engine = new AugmentChessEngine();
 
 const state = {
   selected: null,
   legalMoves: [],
+  flipped: false,
   tabletop: false,
   themeIndex: 0,
-  timeControl: 0, // seconds; 0 = unlimited
+  timeControl: 0,
   clocks: { w: 0, b: 0 },
   timerId: null,
   lastTick: null,
   toastTimeout: null,
-  skillMode: null, // null | 'flash_pick' | 'flash_dest' | 'swap_pick'
-  skillSource: null
+  activeSkillId: null,
+  skillSource: null,
+  sidebarTab: 'moves', // 'moves' | 'feed'
+  effectLogs: [],
+  guideTier: 'all',
+  guideQuery: '',
+  lastAnimateMove: null, // { from, to }
+  drag: null // { fromR, fromC, piece, moved }
 };
 
-// DOM refs
+// DOM references
 const elBoard = document.getElementById('board');
 const elToast = document.getElementById('toastBanner');
 const elHistory = document.getElementById('moveHistory');
+const elFeed = document.getElementById('effectFeed');
 const elStatus = document.getElementById('gameStatusText');
 const elRound = document.getElementById('roundLabel');
+const elDragGhost = document.getElementById('dragGhost');
+
+const elEvalBar = document.getElementById('evalBar');
+const elEvalFillWhite = document.getElementById('evalFillWhite');
+const elEvalText = document.getElementById('evalText');
+
+const elTopSlot = document.getElementById('topPlayerSlot');
+const elBottomSlot = document.getElementById('bottomPlayerSlot');
+const elBarW = document.getElementById('playerBarW');
+const elBarB = document.getElementById('playerBarB');
 
 const elAugModal = document.getElementById('augmentModal');
 const elAugModalCard = document.getElementById('augmentModalCard');
@@ -80,14 +76,13 @@ const elNewGameModal = document.getElementById('newGameModal');
 const elGuideModal = document.getElementById('guideModal');
 const elGameOverModal = document.getElementById('gameOverModal');
 
-// Register PWA Service Worker
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
 }
 
-function showToast(msg, duration = 2600) {
+function showToast(msg, duration = 2800) {
   elToast.textContent = msg;
   elToast.classList.remove('hidden');
   clearTimeout(state.toastTimeout);
@@ -96,8 +91,22 @@ function showToast(msg, duration = 2600) {
   }, duration);
 }
 
+function pushEffectLogs(effects) {
+  if (!effects?.length) return;
+  const ply = Math.max(1, Math.ceil(engine.plyCount / 2));
+  for (const fx of effects) {
+    state.effectLogs.unshift({
+      turn: ply,
+      text: `${fx.icon} ${fx.text}`
+    });
+  }
+}
+
 function formatClock(sec) {
   if (state.timeControl === 0) return '∞';
+  if (sec > 0 && sec < 10) {
+    return `0:0${sec.toFixed(1)}`;
+  }
   const s = Math.max(0, Math.ceil(sec));
   const m = Math.floor(s / 60);
   const r = s % 60;
@@ -132,7 +141,7 @@ function startTimerLoop() {
     } else {
       updateClocksUI();
     }
-  }, 200);
+  }, 100);
 }
 
 function stopTimerLoop() {
@@ -150,6 +159,29 @@ function updateClocksUI() {
   }
 }
 
+function updatePlayerSlotOrder() {
+  if (state.flipped) {
+    if (elTopSlot.firstElementChild !== elBarW) {
+      elTopSlot.appendChild(elBarW);
+      elBottomSlot.appendChild(elBarB);
+    }
+  } else {
+    if (elTopSlot.firstElementChild !== elBarB) {
+      elTopSlot.appendChild(elBarB);
+      elBottomSlot.appendChild(elBarW);
+    }
+  }
+}
+
+function renderEvalBar() {
+  const ev = engine.getEvaluation();
+  elEvalBar.classList.toggle('flipped', state.flipped);
+  elEvalFillWhite.style.height = `${ev.whitePct}%`;
+  elEvalText.textContent = ev.label;
+  const blackAhead = ev.score < 0;
+  elEvalText.classList.toggle('black-winning', state.flipped ? !blackAhead : blackAhead);
+}
+
 function renderBoard() {
   elBoard.innerHTML = '';
   const lastMove = engine.history[engine.history.length - 1];
@@ -158,39 +190,19 @@ function renderBoard() {
   const kingW = engine.findKing('w');
   const kingB = engine.findKing('b');
 
-  // Skill highlight targets
   const skillTargets = new Set();
-  if (state.skillMode === 'flash_dest' && state.skillSource) {
-    const { r, c } = state.skillSource;
-    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-      const nr = r + dr;
-      const nc = c + dc;
-      if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && !engine.board[nr][nc]) {
-        skillTargets.add(`${nr},${nc}`);
-      }
-    }
-  } else if (state.skillMode === 'swap_pick') {
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
-        const p = engine.board[r][c];
-        if (p && p.color === engine.turn && (p.type === 'r' || p.type === 'n')) {
-          skillTargets.add(`${r},${c}`);
-        }
-      }
-    }
-  } else if (state.skillMode === 'pawn_swap_pick') {
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
-        const p = engine.board[r][c];
-        if (p && p.color === engine.turn && p.type === 'p') {
-          skillTargets.add(`${r},${c}`);
-        }
-      }
+  if (state.activeSkillId) {
+    const valid = engine.getSkillValidTargets(state.activeSkillId, state.skillSource);
+    for (const pos of valid) {
+      skillTargets.add(`${pos.r},${pos.c}`);
     }
   }
 
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
+  for (let vr = 0; vr < 8; vr++) {
+    for (let vc = 0; vc < 8; vc++) {
+      const r = state.flipped ? 7 - vr : vr;
+      const c = state.flipped ? 7 - vc : vc;
+
       const sq = document.createElement('div');
       const isLight = (r + c) % 2 === 0;
       sq.className = `square ${isLight ? 'light' : 'dark'}`;
@@ -214,7 +226,7 @@ function renderBoard() {
 
       if (
         (checkW && kingW && kingW.r === r && kingW.c === c) ||
-        (checkB && kingB && kingB.r === r && kingB.c === c)
+        (checkB && kingB && kingB.c === c && kingB.r === r)
       ) {
         sq.classList.add('in-check');
       }
@@ -230,41 +242,102 @@ function renderBoard() {
         sq.classList.add('skill-target');
       }
 
-      // Coordinates
-      if (c === 0) {
+      // Coordinates on visual left col & bottom row
+      if (vc === 0) {
         const rankSpan = document.createElement('span');
         rankSpan.className = 'coord-rank';
         rankSpan.textContent = 8 - r;
         sq.appendChild(rankSpan);
       }
-      if (r === 7) {
+      if (vr === 7) {
         const fileSpan = document.createElement('span');
         fileSpan.className = 'coord-file';
         fileSpan.textContent = FILES[c];
         sq.appendChild(fileSpan);
       }
 
-      const piece = engine.board[r][c];
-      if (piece) {
-        sq.innerHTML += getPieceSVG(piece.type, piece.color);
+      // Terrain overlays (Portals & Traps)
+      if (engine.isPortalAt(r, c)) {
+        const portalEl = document.createElement('div');
+        portalEl.className = 'terrain-marker terrain-portal';
+        portalEl.textContent = '🌀';
+        sq.appendChild(portalEl);
+      }
+      const trap = engine.getTrapAt(r, c);
+      if (trap) {
+        const trapEl = document.createElement('div');
+        trapEl.className = `terrain-marker terrain-${trap.type}`;
+        trapEl.textContent = trap.type === 'frost' ? '❄️' : trap.type === 'mine' ? '💣' : '🕳️';
+        sq.appendChild(trapEl);
       }
 
-      // Legal move dots / rings
+      // Piece rendering
+      const piece = engine.board[r][c];
+      if (piece) {
+        const wrap = document.createElement('div');
+        const topColor = state.flipped ? 'w' : 'b';
+        const rotatePiece = state.tabletop && piece.color === topColor;
+        wrap.className = `piece-wrap ${piece.shield ? 'has-shield' : ''} ${
+          piece.frozen > 0 ? 'is-frozen' : ''
+        }`;
+        wrap.innerHTML = getPieceSVG(piece.type, piece.color, rotatePiece ? 'rotated-180' : '');
+
+        const badges = [];
+        if (piece.shield) badges.push('🛡️');
+        if (piece.frozen > 0) badges.push('❄️');
+        if (piece.marked) badges.push('🎯');
+        if (badges.length > 0) {
+          const bEl = document.createElement('div');
+          bEl.className = 'status-badges';
+          bEl.textContent = badges.join('');
+          wrap.appendChild(bEl);
+        }
+        sq.appendChild(wrap);
+      }
+
+      // Legal move indicators
       const moveMatch = state.legalMoves.find((m) => m.toR === r && m.toC === c);
       if (moveMatch) {
         const ind = document.createElement('div');
-        ind.className = piece || moveMatch.enPassantCapture ? 'capture-ring' : 'move-dot';
+        if (moveMatch.mergeToQueen) {
+          ind.className = 'merge-ring';
+        } else if (piece || moveMatch.enPassantCapture || moveMatch.extraCapture) {
+          ind.className = 'capture-ring';
+        } else {
+          ind.className = 'move-dot';
+        }
         sq.appendChild(ind);
       }
 
-      sq.addEventListener('click', () => handleSquareClick(r, c));
+      sq.addEventListener('pointerdown', (e) => handlePointerDown(e, r, c));
       elBoard.appendChild(sq);
+    }
+  }
+
+  // Smooth Web Animations API slide for latest move
+  if (state.lastAnimateMove) {
+    const { from, to } = state.lastAnimateMove;
+    state.lastAnimateMove = null;
+    const destSq = elBoard.querySelector(`.square[data-r="${to.r}"][data-c="${to.c}"] .piece-wrap`);
+    if (destSq && (from.r !== to.r || from.c !== to.c)) {
+      const sign = state.flipped ? -1 : 1;
+      const dx = (from.c - to.c) * 100 * sign;
+      const dy = (from.r - to.r) * 100 * sign;
+      destSq.animate(
+        [
+          { transform: `translate(${dx}%, ${dy}%) scale(1.08)` },
+          { transform: 'translate(0, 0) scale(1)' }
+        ],
+        { duration: 155, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)' }
+      );
     }
   }
 }
 
 function renderPlayerBars() {
+  updatePlayerSlotOrder();
   const adv = engine.getMaterialAdvantage();
+  const topColor = state.flipped ? 'w' : 'b';
 
   for (const c of ['w', 'b']) {
     const upper = c.toUpperCase();
@@ -277,12 +350,8 @@ function renderPlayerBars() {
 
     bar.classList.toggle('active-turn', !engine.gameOver && engine.turn === c);
     badge.classList.toggle('hidden', engine.gameOver || engine.turn !== c);
+    bar.classList.toggle('rotated-180', state.tabletop && c === topColor);
 
-    if (c === 'b') {
-      bar.classList.toggle('rotated-180', state.tabletop);
-    }
-
-    // Captured pieces
     capEl.innerHTML = engine.captured[c]
       .map((t) => `<span>${CAPTURED_UNICODE[t]}</span>`)
       .join('');
@@ -294,7 +363,6 @@ function renderPlayerBars() {
       advEl.classList.add('hidden');
     }
 
-    // Augment slots
     augEl.innerHTML = '';
     for (const augId of engine.augments[c]) {
       const aug = getAugmentById(augId);
@@ -304,67 +372,21 @@ function renderPlayerBars() {
       chip.textContent = aug.icon;
       chip.title = `${aug.name}: ${aug.desc}`;
       chip.addEventListener('click', () => {
-        showToast(`${aug.icon} ${aug.name}: ${aug.desc}`, 3200);
+        showToast(`${aug.icon} [${aug.name}] ${aug.desc}`, 3600);
       });
       augEl.appendChild(chip);
     }
 
-    // Active skill buttons
+    // Dynamic Active Skill buttons
     skillEl.innerHTML = '';
-    const st = engine.augmentState[c];
-    if (engine.hasAugment(c, 'flash')) {
+    for (const { aug, cd, ready } of engine.getActiveSkills(c)) {
       const btn = document.createElement('button');
-      btn.className = `skill-btn ${
-        engine.turn === c && (state.skillMode === 'flash_pick' || state.skillMode === 'flash_dest')
-          ? 'active'
-          : ''
+      btn.className = `skill-btn tier-${aug.tier} ${
+        engine.turn === c && state.activeSkillId === aug.id ? 'active' : ''
       }`;
-      btn.disabled = !engine.canUseFlash(c);
-      btn.textContent = st.flashCooldown > 0 ? `✨ ${st.flashCooldown}턴` : '✨ 점멸';
-      btn.addEventListener('click', () => toggleSkill('flash_pick'));
-      skillEl.appendChild(btn);
-    }
-    if (engine.hasAugment(c, 'teleport_swap')) {
-      const btn = document.createElement('button');
-      btn.className = `skill-btn ${
-        engine.turn === c && state.skillMode === 'swap_pick' ? 'active' : ''
-      }`;
-      btn.disabled = !engine.canUseSwap(c);
-      btn.textContent = st.swapCooldown > 0 ? `🔄 ${st.swapCooldown}턴` : '🔄 변환';
-      btn.addEventListener('click', () => toggleSkill('swap_pick'));
-      skillEl.appendChild(btn);
-    }
-    if (engine.hasAugment(c, 'pawn_swap')) {
-      const btn = document.createElement('button');
-      btn.className = `skill-btn ${
-        engine.turn === c && state.skillMode === 'pawn_swap_pick' ? 'active' : ''
-      }`;
-      btn.disabled = !engine.canUsePawnSwap(c);
-      btn.textContent = st.pawnSwapCooldown > 0 ? `🥷 ${st.pawnSwapCooldown}턴` : '🥷 발걸음';
-      btn.addEventListener('click', () => toggleSkill('pawn_swap_pick'));
-      skillEl.appendChild(btn);
-    }
-    if (engine.hasAugment(c, 'holy_nova')) {
-      const btn = document.createElement('button');
-      btn.className = 'skill-btn';
-      btn.disabled = !engine.canUseHolyNova(c);
-      btn.textContent = st.holyNovaCooldown > 0 ? `☀️ ${st.holyNovaCooldown}턴` : '☀️ 폭발';
-      btn.addEventListener('click', () => {
-        const removed = engine.executeHolyNova();
-        if (removed > 0) {
-          soundFX.augmentTrigger();
-          showToast(`☀️ 신성 폭발! 킹 주변 적 기물 ${removed}기 제거!`);
-          state.selected = null;
-          state.legalMoves = [];
-          render();
-          if (engine.gameOver) {
-            stopTimerLoop();
-            showGameOverModal();
-          }
-        } else {
-          showToast('☀️ 킹 주변 8칸에 제거할 적 기물이 없습니다.');
-        }
-      });
+      btn.disabled = !ready;
+      btn.textContent = cd > 0 ? `${aug.icon} ${cd}턴` : aug.skillLabel || `${aug.icon} ${aug.name}`;
+      btn.addEventListener('click', () => activateSkillButton(aug));
       skillEl.appendChild(btn);
     }
   }
@@ -373,16 +395,16 @@ function renderPlayerBars() {
 }
 
 function renderSidebar() {
-  const turnLabel = engine.turn === 'w' ? '백 (Player 1)' : '흑 (Player 2)';
+  const turnLabel = engine.turn === 'w' ? '백 (White)' : '흑 (Black)';
   if (engine.gameOver) {
     elStatus.textContent =
       engine.gameOver.winner === 'draw'
-        ? `무승부 (${engine.gameOver.reason})`
-        : `${engine.gameOver.winner === 'w' ? '백' : '흑'} 승리! (${engine.gameOver.reason})`;
+        ? `🤝 무승부 — ${engine.gameOver.reason}`
+        : `🏆 ${engine.gameOver.winner === 'w' ? '백' : '흑'} 승리! (${engine.gameOver.reason})`;
   } else if (engine.bonusMoveMode === 'executioner') {
-    elStatus.textContent = `${turnLabel} 처형자 추가 이동!`;
+    elStatus.textContent = `🩸 ${turnLabel} 처형자 추가 이동!`;
   } else if (engine.bonusMoveMode === 'double_action') {
-    elStatus.textContent = `${turnLabel} 더블 액션 2번째 이동!`;
+    elStatus.textContent = `⚔️ ${turnLabel} 더블 액션 2번째 이동!`;
   } else if (engine.isInCheck(engine.turn)) {
     elStatus.textContent = `⚠️ ${turnLabel} 체크 상태!`;
   } else {
@@ -394,31 +416,34 @@ function renderSidebar() {
   const allPicked = engine.augments[engine.turn].length >= 4;
   elRound.textContent = allPicked
     ? `${currentRound}턴 · 증강 완료`
-    : `${currentRound}턴 · 다음 증강까지 ${nextAugIn}턴`;
+    : `${currentRound}턴 · 다음 증강 ${nextAugIn}턴`;
 
-  // Move history
+  // Moves Tab
   elHistory.innerHTML = '';
   for (let i = 0; i < engine.history.length; i += 2) {
+    const row = document.createElement('div');
+    row.className = 'move-row';
     const moveNum = Math.floor(i / 2) + 1;
     const wMove = engine.history[i];
     const bMove = engine.history[i + 1];
 
-    const numEl = document.createElement('div');
-    numEl.className = 'move-num';
-    numEl.textContent = `${moveNum}.`;
-    elHistory.appendChild(numEl);
-
-    const wEl = document.createElement('div');
-    wEl.className = `move-cell ${i === engine.history.length - 1 ? 'latest' : ''}`;
-    wEl.textContent = wMove.san;
-    elHistory.appendChild(wEl);
-
-    const bEl = document.createElement('div');
-    bEl.className = `move-cell ${i + 1 === engine.history.length - 1 ? 'latest' : ''}`;
-    bEl.textContent = bMove ? bMove.san : '';
-    elHistory.appendChild(bEl);
+    row.innerHTML = `
+      <span class="move-num">${moveNum}.</span>
+      <span class="move-cell ${i === engine.history.length - 1 ? 'latest' : ''}">${wMove.san}</span>
+      <span class="move-cell ${i + 1 === engine.history.length - 1 ? 'latest' : ''}">${bMove ? bMove.san : ''}</span>
+    `;
+    elHistory.appendChild(row);
   }
   elHistory.scrollTop = elHistory.scrollHeight;
+
+  // Augment Effect Feed Tab
+  elFeed.innerHTML =
+    state.effectLogs.length === 0
+      ? '<div class="feed-item">아직 발동된 특수 증강 로그가 없습니다.</div>'
+      : state.effectLogs
+          .slice(0, 40)
+          .map((item) => `<div class="feed-item"><strong>[${item.turn}턴]</strong> ${item.text}</div>`)
+          .join('');
 }
 
 function renderAugmentModal() {
@@ -428,10 +453,11 @@ function renderAugmentModal() {
   }
 
   const { color, choices } = engine.pendingAugment;
+  const topColor = state.flipped ? 'w' : 'b';
   elAugModal.classList.remove('hidden');
-  elAugModalCard.classList.toggle('rotated-180', state.tabletop && color === 'b');
+  elAugModalCard.classList.toggle('rotated-180', state.tabletop && color === topColor);
   elAugPlayerBadge.textContent =
-    color === 'w' ? '백 (Player 1) 증강 선택' : '흑 (Player 2) 증강 선택';
+    color === 'w' ? '♔ 백 (White) 전술 증강 선택' : '♚ 흑 (Black) 전술 증강 선택';
 
   elRerollCount.textContent = engine.rerolls[color];
   elRerollBtn.disabled = engine.rerolls[color] <= 0;
@@ -442,7 +468,10 @@ function renderAugmentModal() {
     const card = document.createElement('button');
     card.className = `aug-card tier-${aug.tier}`;
     card.innerHTML = `
-      <span class="aug-tier-tag">${tierInfo.badge}</span>
+      <div class="aug-card-meta">
+        <span class="aug-tier-tag">${tierInfo.badge}</span>
+        <span class="aug-cat-tag">${aug.category || '전술'}</span>
+      </div>
       <div class="aug-card-icon">${aug.icon}</div>
       <div class="aug-card-title">${aug.name}</div>
       <div class="aug-card-desc">${aug.desc}</div>
@@ -451,6 +480,7 @@ function renderAugmentModal() {
       const res = engine.pickAugment(aug.id);
       soundFX.augmentPick(aug.tier);
       if (res?.effects?.length) {
+        pushEffectLogs(res.effects);
         for (const fx of res.effects) {
           if (fx.type === 'bounty' && state.timeControl > 0) {
             state.clocks[fx.color] += fx.clockBonus || 15;
@@ -473,8 +503,9 @@ function renderPromoModal() {
     return;
   }
   const { color } = engine.pendingPromotion;
+  const topColor = state.flipped ? 'w' : 'b';
   elPromoModal.classList.remove('hidden');
-  elPromoModalCard.classList.toggle('rotated-180', state.tabletop && color === 'b');
+  elPromoModalCard.classList.toggle('rotated-180', state.tabletop && color === topColor);
   elPromoChoices.innerHTML = '';
 
   for (const type of ['q', 'r', 'b', 'n']) {
@@ -485,7 +516,7 @@ function renderPromoModal() {
       const res = engine.completePromotion(type);
       handleMoveResult(res);
     });
-    elPromoModalCard.querySelector('.promo-grid').appendChild(btn);
+    elPromoChoices.appendChild(btn);
   }
 }
 
@@ -494,12 +525,25 @@ function showGameOverModal() {
   const { winner, reason } = engine.gameOver;
   document.getElementById('gameOverIcon').textContent = winner === 'draw' ? '🤝' : '🏆';
   document.getElementById('gameOverTitle').textContent =
-    winner === 'draw' ? '무승부!' : winner === 'w' ? '백 (Player 1) 승리!' : '흑 (Player 2) 승리!';
+    winner === 'draw' ? '무승부!' : winner === 'w' ? '백 (White) 승리!' : '흑 (Black) 승리!';
   document.getElementById('gameOverReason').textContent = reason;
+
+  const fmtAugs = (c) =>
+    engine.augments[c]
+      .map((id) => getAugmentById(id))
+      .filter(Boolean)
+      .map((a) => `${a.icon} ${a.name}`)
+      .join(' · ') || '없음';
+
+  document.getElementById('gameOverAugSummary').innerHTML = `
+    <div><strong>♔ 백:</strong> ${fmtAugs('w')}</div>
+    <div><strong>♚ 흑:</strong> ${fmtAugs('b')}</div>
+  `;
   elGameOverModal.classList.remove('hidden');
 }
 
 function render() {
+  renderEvalBar();
   renderBoard();
   renderPlayerBars();
   renderSidebar();
@@ -507,125 +551,233 @@ function render() {
   renderPromoModal();
 }
 
-function toggleSkill(mode) {
-  if (state.skillMode === mode || (mode === 'flash_pick' && state.skillMode === 'flash_dest')) {
-    state.skillMode = null;
+// =========================================================================
+// ACTIVE SKILL INTERACTION
+// =========================================================================
+function activateSkillButton(aug) {
+  if (aug.skillType === 'instant') {
+    const res = engine.executeActiveSkill(aug.id);
+    if (res.ok) {
+      soundFX.augmentTrigger();
+      showToast(res.msg, 3200);
+      pushEffectLogs([{ icon: aug.icon, text: res.msg }]);
+      state.selected = null;
+      state.legalMoves = [];
+      state.activeSkillId = null;
+      state.skillSource = null;
+      render();
+      if (engine.gameOver) {
+        stopTimerLoop();
+        showGameOverModal();
+      }
+    } else if (res.msg) {
+      showToast(res.msg);
+    }
+    return;
+  }
+
+  if (state.activeSkillId === aug.id) {
+    state.activeSkillId = null;
     state.skillSource = null;
   } else {
-    state.skillMode = mode;
+    const valid = engine.getSkillValidTargets(aug.id, null);
+    if (valid.length === 0) {
+      showToast(`${aug.icon} 현재 선택 가능한 대상 기물이 없습니다.`);
+      return;
+    }
+    state.activeSkillId = aug.id;
     state.skillSource = null;
     state.selected = null;
     state.legalMoves = [];
-    showToast(
-      mode === 'flash_pick'
-        ? '✨ 점멸: 이동시킬 내 기물을 선택하세요.'
-        : mode === 'pawn_swap_pick'
-        ? '🥷 그림자 발걸음: 킹과 바꿀 내 폰을 선택하세요.'
-        : '🔄 위치 변환: 킹과 바꿀 룩 또는 나이트를 선택하세요.'
-    );
+    showToast(`${aug.icon} [${aug.name}] 점선으로 표시된 대상을 선택하세요.`);
   }
   render();
 }
 
-function handleSquareClick(r, c) {
-  if (engine.gameOver || engine.pendingAugment || engine.pendingPromotion) return;
+function handleSkillSquareTap(r, c) {
+  const aug = getAugmentById(state.activeSkillId);
+  if (!aug) return;
 
-  // Handle Active Skills
-  if (state.skillMode === 'flash_pick') {
-    const p = engine.board[r][c];
-    if (p && p.color === engine.turn) {
-      state.skillSource = { r, c };
-      state.skillMode = 'flash_dest';
-      render();
+  if (aug.skillType === 'target') {
+    const res = engine.executeActiveSkill(aug.id, { r, c });
+    if (res.ok) {
+      soundFX.augmentTrigger();
+      showToast(res.msg, 3200);
+      pushEffectLogs([{ icon: aug.icon, text: res.msg }]);
+    } else if (res.msg) {
+      showToast(res.msg);
+    }
+    state.activeSkillId = null;
+    state.skillSource = null;
+    render();
+    if (engine.gameOver) {
+      stopTimerLoop();
+      showGameOverModal();
     }
     return;
   }
 
-  if (state.skillMode === 'flash_dest') {
-    const { r: fr, c: fc } = state.skillSource;
-    if (engine.executeFlash(fr, fc, r, c)) {
-      soundFX.augmentTrigger();
-      showToast('✨ 점멸 발동! 이제 정상 턴을 진행하세요.');
-      state.skillMode = null;
-      state.skillSource = null;
-      render();
-    } else {
-      const p = engine.board[r][c];
-      if (p && p.color === engine.turn) {
+  if (aug.skillType === 'two_step') {
+    if (!state.skillSource) {
+      const valid = engine.getSkillValidTargets(aug.id, null);
+      if (valid.some((v) => v.r === r && v.c === c)) {
         state.skillSource = { r, c };
+        showToast(`${aug.icon} 이동할 목적지(점선 칸)를 선택하세요.`);
         render();
       } else {
-        state.skillMode = null;
-        state.skillSource = null;
+        state.activeSkillId = null;
         render();
       }
+    } else {
+      const res = engine.executeActiveSkill(aug.id, state.skillSource, { r, c });
+      if (res.ok) {
+        soundFX.augmentTrigger();
+        showToast(res.msg, 3200);
+        pushEffectLogs([{ icon: aug.icon, text: res.msg }]);
+      } else if (res.msg) {
+        showToast(res.msg);
+      }
+      state.activeSkillId = null;
+      state.skillSource = null;
+      render();
     }
+  }
+}
+
+// =========================================================================
+// POINTER DRAG & DROP + TAP-TO-MOVE
+// =========================================================================
+function handlePointerDown(e, r, c) {
+  if (engine.gameOver || engine.pendingAugment || engine.pendingPromotion) return;
+  if (e.button !== undefined && e.button !== 0) return;
+
+  if (state.activeSkillId) {
+    handleSkillSquareTap(r, c);
     return;
   }
 
-  if (state.skillMode === 'swap_pick') {
-    if (engine.executeSwap(r, c)) {
-      soundFX.augmentTrigger();
-      showToast('🔄 위치 변환 완료! 킹과 기물이 자리를 바꿨습니다.');
-    }
-    state.skillMode = null;
-    state.skillSource = null;
-    render();
-    return;
-  }
-
-  if (state.skillMode === 'pawn_swap_pick') {
-    if (engine.executePawnSwap(r, c)) {
-      soundFX.augmentTrigger();
-      showToast('🥷 그림자 발걸음 완료! 킹과 폰이 자리를 바꿨습니다.');
-    }
-    state.skillMode = null;
-    state.skillSource = null;
-    render();
-    return;
-  }
-
-  // Normal Move Selection
+  // Check if tapping a legal destination of already-selected piece
   const moveMatch = state.legalMoves.find((m) => m.toR === r && m.toC === c);
   if (moveMatch) {
-    state.selected = null;
-    state.legalMoves = [];
-    const res = engine.applyMove(moveMatch);
-    if (res?.needsPromotion) {
-      render();
-      return;
-    }
-    handleMoveResult(res);
+    executeBoardMove(moveMatch, true);
     return;
   }
 
   const piece = engine.board[r][c];
   if (piece && piece.color === engine.turn) {
+    if (piece.frozen > 0) {
+      showToast('❄️ 빙결 상태인 기물은 이번 턴에 움직일 수 없습니다!');
+      return;
+    }
     state.selected = { r, c };
     state.legalMoves = engine.getLegalMoves(r, c);
+    render();
+
+    // Begin potential drag
+    const startX = e.clientX;
+    const startY = e.clientY;
+    state.drag = {
+      fromR: r,
+      fromC: c,
+      piece,
+      startX,
+      startY,
+      dragging: false,
+      hoverSq: null
+    };
   } else {
     state.selected = null;
     state.legalMoves = [];
+    render();
+  }
+}
+
+window.addEventListener('pointermove', (e) => {
+  if (!state.drag) return;
+  const dx = e.clientX - state.drag.startX;
+  const dy = e.clientY - state.drag.startY;
+
+  if (!state.drag.dragging && Math.hypot(dx, dy) > 7) {
+    state.drag.dragging = true;
+    const topColor = state.flipped ? 'w' : 'b';
+    const rot = state.tabletop && state.drag.piece.color === topColor ? 'rotated-180' : '';
+    elDragGhost.innerHTML = getPieceSVG(state.drag.piece.type, state.drag.piece.color, rot);
+    elDragGhost.classList.remove('hidden');
+    const srcWrap = elBoard.querySelector(
+      `.square[data-r="${state.drag.fromR}"][data-c="${state.drag.fromC}"] .piece-wrap`
+    );
+    if (srcWrap) srcWrap.classList.add('dragging-source');
+  }
+
+  if (state.drag.dragging) {
+    elDragGhost.style.left = `${e.clientX}px`;
+    elDragGhost.style.top = `${e.clientY}px`;
+
+    const elUnder = document.elementFromPoint(e.clientX, e.clientY)?.closest('.square');
+    if (state.drag.hoverSq && state.drag.hoverSq !== elUnder) {
+      state.drag.hoverSq.classList.remove('drag-over');
+    }
+    if (elUnder) {
+      elUnder.classList.add('drag-over');
+      state.drag.hoverSq = elUnder;
+    }
+  }
+});
+
+window.addEventListener('pointerup', (e) => {
+  if (!state.drag) return;
+  const dragInfo = state.drag;
+  state.drag = null;
+  elDragGhost.classList.add('hidden');
+  if (dragInfo.hoverSq) dragInfo.hoverSq.classList.remove('drag-over');
+
+  if (!dragInfo.dragging) return;
+
+  const targetSq = document.elementFromPoint(e.clientX, e.clientY)?.closest('.square');
+  if (targetSq) {
+    const tr = Number(targetSq.dataset.r);
+    const tc = Number(targetSq.dataset.c);
+    const moveMatch = state.legalMoves.find((m) => m.toR === tr && m.toC === tc);
+    if (moveMatch) {
+      executeBoardMove(moveMatch, false);
+      return;
+    }
   }
   render();
+});
+
+function executeBoardMove(moveMatch, animateSlide = true) {
+  state.selected = null;
+  state.legalMoves = [];
+  const res = engine.applyMove(moveMatch);
+  if (res?.needsPromotion) {
+    pushEffectLogs(res.effects);
+    render();
+    return;
+  }
+  if (animateSlide && res?.from && res?.to) {
+    state.lastAnimateMove = { from: res.from, to: res.to };
+  }
+  handleMoveResult(res);
 }
 
 function handleMoveResult(res) {
   if (!res) return;
 
   if (res.effects?.length) {
+    pushEffectLogs(res.effects);
     for (const fx of res.effects) {
       if (fx.type === 'bounty' && state.timeControl > 0) {
-        state.clocks[fx.color] += 15;
+        state.clocks[fx.color] += fx.clockBonus || 15;
       }
     }
     const lastFx = res.effects[res.effects.length - 1];
-    showToast(`${lastFx.icon} ${lastFx.text}`, 3000);
+    showToast(`${lastFx.icon} ${lastFx.text}`, 3100);
     soundFX.augmentTrigger();
   }
 
   if (engine.gameOver) {
-    soundFX.gameOver(true);
+    soundFX.gameOver(engine.gameOver.winner !== 'draw');
     stopTimerLoop();
     render();
     showGameOverModal();
@@ -645,7 +797,14 @@ function handleMoveResult(res) {
   render();
 }
 
-// UI Button Listeners
+// =========================================================================
+// CONTROLS & MODALS
+// =========================================================================
+document.getElementById('btnFlipBoard').addEventListener('click', () => {
+  state.flipped = !state.flipped;
+  render();
+});
+
 document.getElementById('btnTabletop').addEventListener('click', () => {
   state.tabletop = !state.tabletop;
   document.getElementById('tabletopState').textContent = state.tabletop ? 'ON' : 'OFF';
@@ -653,14 +812,15 @@ document.getElementById('btnTabletop').addEventListener('click', () => {
 });
 
 document.getElementById('btnTheme').addEventListener('click', () => {
-  document.body.classList.remove(THEMES[state.themeIndex]);
+  document.body.classList.remove(THEMES[state.themeIndex].cls);
   state.themeIndex = (state.themeIndex + 1) % THEMES.length;
-  document.body.classList.add(THEMES[state.themeIndex]);
+  document.body.classList.add(THEMES[state.themeIndex].cls);
+  document.getElementById('themeName').textContent = THEMES[state.themeIndex].label;
 });
 
 document.getElementById('btnSound').addEventListener('click', (e) => {
   soundFX.enabled = !soundFX.enabled;
-  e.currentTarget.textContent = soundFX.enabled ? '🔊 소리' : '🔇 음소거';
+  e.currentTarget.textContent = soundFX.enabled ? '🔊' : '🔇';
 });
 
 elRerollBtn.addEventListener('click', () => {
@@ -668,6 +828,23 @@ elRerollBtn.addEventListener('click', () => {
     soundFX.augmentOpen();
     renderAugmentModal();
   }
+});
+
+// Sidebar Tabs
+document.getElementById('tabMoves').addEventListener('click', (e) => {
+  state.sidebarTab = 'moves';
+  e.currentTarget.classList.add('active');
+  document.getElementById('tabFeed').classList.remove('active');
+  elHistory.classList.remove('hidden');
+  elFeed.classList.add('hidden');
+});
+
+document.getElementById('tabFeed').addEventListener('click', (e) => {
+  state.sidebarTab = 'feed';
+  e.currentTarget.classList.add('active');
+  document.getElementById('tabMoves').classList.remove('active');
+  elFeed.classList.remove('hidden');
+  elHistory.classList.add('hidden');
 });
 
 // New Game Modal
@@ -707,8 +884,9 @@ function startFreshGame() {
   state.clocks = { w: state.timeControl, b: state.timeControl };
   state.selected = null;
   state.legalMoves = [];
-  state.skillMode = null;
+  state.activeSkillId = null;
   state.skillSource = null;
+  state.effectLogs = [];
   engine.reset();
   elNewGameModal.classList.add('hidden');
   elGameOverModal.classList.add('hidden');
@@ -748,20 +926,40 @@ document.getElementById('btnDraw').addEventListener('click', () => {
   showGameOverModal();
 });
 
-// Augment Guide Modal
-document.getElementById('btnAugmentGuide').addEventListener('click', () => {
+// 100-Augment Codex Modal
+function renderGuideList() {
   const list = document.getElementById('guideList');
-  list.innerHTML = AUGMENTS.map(
-    (a) => `
-    <div class="guide-item tier-${a.tier}">
-      <div class="guide-item-head">
-        <span>${a.icon}</span>
-        <span>${a.name}</span>
+  const q = state.guideQuery.trim().toLowerCase();
+  const filtered = AUGMENTS.filter((a) => {
+    if (state.guideTier !== 'all' && a.tier !== state.guideTier) return false;
+    if (!q) return true;
+    return (
+      a.name.toLowerCase().includes(q) ||
+      a.desc.toLowerCase().includes(q) ||
+      (a.category && a.category.toLowerCase().includes(q))
+    );
+  });
+
+  list.innerHTML = filtered
+    .map(
+      (a) => `
+      <div class="guide-item tier-${a.tier}">
+        <div class="guide-item-head">
+          <div class="guide-item-title">
+            <span>${a.icon}</span>
+            <span>${a.name}</span>
+          </div>
+          <span class="aug-cat-tag">${a.category || AUGMENT_TIERS[a.tier].label}</span>
+        </div>
+        <p>${a.desc}</p>
       </div>
-      <p>${a.desc}</p>
-    </div>
-  `
-  ).join('');
+    `
+    )
+    .join('');
+}
+
+document.getElementById('btnAugmentGuide').addEventListener('click', () => {
+  renderGuideList();
   elGuideModal.classList.remove('hidden');
 });
 
@@ -769,6 +967,20 @@ document.getElementById('btnCloseGuide').addEventListener('click', () => {
   elGuideModal.classList.add('hidden');
 });
 
-// Initial render
+document.querySelectorAll('#guideTierTabs .guide-tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('#guideTierTabs .guide-tab').forEach((t) => t.classList.remove('active'));
+    tab.classList.add('active');
+    state.guideTier = tab.dataset.tier;
+    renderGuideList();
+  });
+});
+
+document.getElementById('guideSearch').addEventListener('input', (e) => {
+  state.guideQuery = e.target.value;
+  renderGuideList();
+});
+
+// Initial boot
 soundFX.augmentOpen();
 render();
