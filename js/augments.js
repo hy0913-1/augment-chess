@@ -1,4 +1,4 @@
-// Silver / Gold / Prism Augments inspired by LoL Arena & ARAM Augments (45 Total)
+// Silver / Gold / Prism Augments inspired by LoL Arena & ARAM Augments (60 Total)
 
 export const AUGMENT_TIERS = {
   silver: { label: '실버', color: '#cbd5e1', badge: 'SILVER' },
@@ -113,6 +113,41 @@ export const AUGMENTS = [
     name: '도박사의 주사위',
     desc: '즉시 리롤 +3회를 얻고, 상대 기물을 잡을 때마다 35% 확률로 리롤 +1회를 얻습니다.'
   },
+  {
+    id: 'pawn_sprint',
+    tier: 'silver',
+    icon: '💨',
+    name: '전력 질주',
+    desc: '모든 폰이 앞이 비어 있으면 최대 3칸까지 직진 전진할 수 있습니다.'
+  },
+  {
+    id: 'bishop_summon',
+    tier: 'silver',
+    icon: '⛪',
+    name: '비숍 지원',
+    desc: '획득 즉시 내 킹 주변 빈 칸에 아군 비숍 1기를 소환합니다.'
+  },
+  {
+    id: 'knight_shield',
+    tier: 'silver',
+    icon: '🪖',
+    name: '기마 방어',
+    desc: '내 모든 나이트가 상대 폰의 공격에 잡히지 않습니다.'
+  },
+  {
+    id: 'rook_ally_pawns',
+    tier: 'silver',
+    icon: '🧱',
+    name: '성벽 돌진',
+    desc: '내 룩이 직선 이동 시 경로에 있는 아군 폰은 몇 개든 통과해 이동할 수 있습니다.'
+  },
+  {
+    id: 'second_wind',
+    tier: 'silver',
+    icon: '🌬️',
+    name: '재정비',
+    desc: '획득 즉시 리롤 +2회 및 체스 시계 +45초를 얻습니다.'
+  },
 
   // ================= GOLD (10) =================
   {
@@ -224,6 +259,43 @@ export const AUGMENTS = [
     name: '피의 축제',
     desc: '상대 기물을 잡을 때마다 내 모든 스킬 쿨타임이 1턴 감소하고 시계 +15초를 얻습니다.'
   },
+  {
+    id: 'juggernaut',
+    tier: 'gold',
+    icon: '🦏',
+    name: '무한 돌진',
+    desc: '내 룩이 상대 기물을 잡을 때마다 킹 주변 빈 칸에 아군 폰 1기를 소환합니다.'
+  },
+  {
+    id: 'poison_pawn',
+    tier: 'gold',
+    icon: '☠️',
+    name: '맹독의 손길',
+    desc: '내 폰이 상대 기물(킹 제외)에게 잡히면, 그 폰을 잡은 상대 기물도 함께 제거됩니다.'
+  },
+  {
+    id: 'pawn_swap',
+    tier: 'gold',
+    icon: '🥷',
+    name: '그림자 발걸음',
+    desc: '3턴마다 액티브 스킬 사용 가능: 내 킹과 아군 폰 1기의 위치를 맞바꿉니다. (턴 소모 없음)',
+    active: true,
+    cooldown: 3
+  },
+  {
+    id: 'arcane_bishop',
+    tier: 'gold',
+    icon: '💫',
+    name: '마법 탄환',
+    desc: '내 비숍이 기물을 잡으면 착지 칸 상하좌우의 적 폰 1기를 추가로 제거합니다.'
+  },
+  {
+    id: 'promotion_master',
+    tier: 'gold',
+    icon: '🌟',
+    name: '영웅의 길',
+    desc: '내 폰이 승급할 때마다 킹 주변 빈 칸에 아군 나이트 1기를 추가로 소환합니다.'
+  },
 
   // ================= PRISM (10) =================
   {
@@ -332,6 +404,41 @@ export const AUGMENTS = [
     icon: '⏱️',
     name: '초월적 가속',
     desc: '즉시 모든 쿨타임이 초기화되며, 이후 내 모든 스킬·증강 쿨타임이 2배 빠르게 감소합니다.'
+  },
+  {
+    id: 'king_slayer',
+    tier: 'prism',
+    icon: '🗡️',
+    name: '거인 학살자',
+    desc: '내 폰이 상대 퀸·룩을 잡으면 즉시 1회 추가 이동(비포획) 및 리롤 +1회를 얻습니다.'
+  },
+  {
+    id: 'necro_king',
+    tier: 'prism',
+    icon: '💀',
+    name: '강령술사',
+    desc: '내 주요 기물(폰 제외)이 잡힐 때마다 50% 확률로 킹 주변에 폰 1기가 부활합니다.'
+  },
+  {
+    id: 'royal_decree',
+    tier: 'prism',
+    icon: '📜',
+    name: '왕의 칙령',
+    desc: '즉시 내 모든 폰이 1칸 전진하고, 가장 중앙에 가까운 내 폰 1기가 퀸으로 승급합니다.'
+  },
+  {
+    id: 'omni_rook',
+    tier: 'prism',
+    icon: '🏛️',
+    name: '초월 성채',
+    desc: '내 모든 룩이 퀸처럼 대각선 이동·공격도 함께 사용할 수 있습니다.'
+  },
+  {
+    id: 'chaos_mutate',
+    tier: 'prism',
+    icon: '🌀',
+    name: '혼돈의 소용돌이',
+    desc: '획득 즉시 상대의 퀸·킹을 제외한 주요 기물 중 무작위 2기를 폰으로 변이시킵니다.'
   }
 ];
 

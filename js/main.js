@@ -178,6 +178,15 @@ function renderBoard() {
         }
       }
     }
+  } else if (state.skillMode === 'pawn_swap_pick') {
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const p = engine.board[r][c];
+        if (p && p.color === engine.turn && p.type === 'p') {
+          skillTargets.add(`${r},${c}`);
+        }
+      }
+    }
   }
 
   for (let r = 0; r < 8; r++) {
@@ -325,6 +334,16 @@ function renderPlayerBars() {
       btn.addEventListener('click', () => toggleSkill('swap_pick'));
       skillEl.appendChild(btn);
     }
+    if (engine.hasAugment(c, 'pawn_swap')) {
+      const btn = document.createElement('button');
+      btn.className = `skill-btn ${
+        engine.turn === c && state.skillMode === 'pawn_swap_pick' ? 'active' : ''
+      }`;
+      btn.disabled = !engine.canUsePawnSwap(c);
+      btn.textContent = st.pawnSwapCooldown > 0 ? `🥷 ${st.pawnSwapCooldown}턴` : '🥷 발걸음';
+      btn.addEventListener('click', () => toggleSkill('pawn_swap_pick'));
+      skillEl.appendChild(btn);
+    }
     if (engine.hasAugment(c, 'holy_nova')) {
       const btn = document.createElement('button');
       btn.className = 'skill-btn';
@@ -338,6 +357,10 @@ function renderPlayerBars() {
           state.selected = null;
           state.legalMoves = [];
           render();
+          if (engine.gameOver) {
+            stopTimerLoop();
+            showGameOverModal();
+          }
         } else {
           showToast('☀️ 킹 주변 8칸에 제거할 적 기물이 없습니다.');
         }
@@ -428,6 +451,11 @@ function renderAugmentModal() {
       const res = engine.pickAugment(aug.id);
       soundFX.augmentPick(aug.tier);
       if (res?.effects?.length) {
+        for (const fx of res.effects) {
+          if (fx.type === 'bounty' && state.timeControl > 0) {
+            state.clocks[fx.color] += fx.clockBonus || 15;
+          }
+        }
         showToast(`${res.effects[0].icon} ${res.effects[0].text}`, 3200);
       }
       if (engine.pendingAugment) {
@@ -491,6 +519,8 @@ function toggleSkill(mode) {
     showToast(
       mode === 'flash_pick'
         ? '✨ 점멸: 이동시킬 내 기물을 선택하세요.'
+        : mode === 'pawn_swap_pick'
+        ? '🥷 그림자 발걸음: 킹과 바꿀 내 폰을 선택하세요.'
         : '🔄 위치 변환: 킹과 바꿀 룩 또는 나이트를 선택하세요.'
     );
   }
@@ -537,6 +567,17 @@ function handleSquareClick(r, c) {
     if (engine.executeSwap(r, c)) {
       soundFX.augmentTrigger();
       showToast('🔄 위치 변환 완료! 킹과 기물이 자리를 바꿨습니다.');
+    }
+    state.skillMode = null;
+    state.skillSource = null;
+    render();
+    return;
+  }
+
+  if (state.skillMode === 'pawn_swap_pick') {
+    if (engine.executePawnSwap(r, c)) {
+      soundFX.augmentTrigger();
+      showToast('🥷 그림자 발걸음 완료! 킹과 폰이 자리를 바꿨습니다.');
     }
     state.skillMode = null;
     state.skillSource = null;

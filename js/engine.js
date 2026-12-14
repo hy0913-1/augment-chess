@@ -71,11 +71,13 @@ export class AugmentChessEngine {
       phoenixUsed: false,
       flashCooldown: 0,
       swapCooldown: 0,
+      pawnSwapCooldown: 0,
       doubleActionCooldown: 0,
       holyNovaCooldown: 0,
       mirrorCooldown: 0,
       flashUsedThisTurn: false,
       swapUsedThisTurn: false,
+      pawnSwapUsedThisTurn: false,
       holyNovaUsedThisTurn: false
     };
   }
@@ -197,6 +199,7 @@ export class AugmentChessEngine {
       const st = this.augmentState[color];
       st.flashCooldown = 0;
       st.swapCooldown = 0;
+      st.pawnSwapCooldown = 0;
       st.doubleActionCooldown = 0;
       st.holyNovaCooldown = 0;
       st.mirrorCooldown = 0;
@@ -206,6 +209,90 @@ export class AugmentChessEngine {
         icon: aug.icon,
         text: `${color === 'w' ? '백' : '흑'} 초월적 가속! 모든 쿨타임 초기화`
       });
+    } else if (augmentId === 'bishop_summon') {
+      const spawned = this._spawnNearKing(color, 'b', 1);
+      if (spawned > 0) {
+        effects.push({
+          type: 'augment',
+          color,
+          icon: aug.icon,
+          text: `${color === 'w' ? '백' : '흑'} 비숍 지원! 비숍 1기 소환`
+        });
+      }
+    } else if (augmentId === 'second_wind') {
+      this.rerolls[color] += 2;
+      effects.push({
+        type: 'bounty',
+        color,
+        icon: aug.icon,
+        clockBonus: 45,
+        text: `${color === 'w' ? '백' : '흑'} 재정비! 리롤 +2회 & 시계 +45초`
+      });
+    } else if (augmentId === 'royal_decree') {
+      const dir = color === 'w' ? -1 : 1;
+      const rows = color === 'w' ? [1, 2, 3, 4, 5, 6] : [6, 5, 4, 3, 2, 1];
+      for (const r of rows) {
+        for (let c = 0; c < 8; c++) {
+          const p = this.board[r][c];
+          if (p && p.color === color && p.type === 'p') {
+            const nr = r + dir;
+            if (inBounds(nr, c) && !this.board[nr][c]) {
+              this.board[nr][c] = { ...p, moved: true };
+              this.board[r][c] = null;
+            }
+          }
+        }
+      }
+      // Upgrade pawn closest to center to Queen
+      let bestPawn = null;
+      let bestDist = Infinity;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = this.board[r][c];
+          if (p && p.color === color && p.type === 'p') {
+            const dist = Math.abs(r - 3.5) + Math.abs(c - 3.5);
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestPawn = { r, c };
+            }
+          }
+        }
+      }
+      if (bestPawn) {
+        this.board[bestPawn.r][bestPawn.c] = { type: 'q', color, moved: true };
+      }
+      effects.push({
+        type: 'augment',
+        color,
+        icon: aug.icon,
+        text: `${color === 'w' ? '백' : '흑'} 왕의 칙령! 폰 전진 및 중앙 폰 퀸 승급`
+      });
+    } else if (augmentId === 'chaos_mutate') {
+      const enemy = oppColor(color);
+      const targets = [];
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = this.board[r][c];
+          if (p && p.color === enemy && (p.type === 'r' || p.type === 'b' || p.type === 'n')) {
+            targets.push({ r, c });
+          }
+        }
+      }
+      let mutated = 0;
+      while (targets.length > 0 && mutated < 2) {
+        const idx = Math.floor(Math.random() * targets.length);
+        const pos = targets.splice(idx, 1)[0];
+        this.board[pos.r][pos.c] = { type: 'p', color: enemy, moved: true };
+        mutated++;
+      }
+      if (mutated > 0) {
+        effects.push({
+          type: 'augment',
+          color,
+          icon: aug.icon,
+          text: `혼돈의 소용돌이! 상대 주요 기물 ${mutated}기가 폰으로 변이`
+        });
+      }
     }
 
     // If game just started and Black hasn't picked initial augment yet
@@ -285,6 +372,9 @@ export class AugmentChessEngine {
       if (piece.type === 'p' && target.type === 'k' && this.hasAugment(enemy, 'king_immune_pawn')) {
         return false;
       }
+      if (piece.type === 'p' && target.type === 'n' && this.hasAugment(enemy, 'knight_shield')) {
+        return false;
+      }
       if (piece.type === 'p' && target.type === 'p' && this.hasAugment(enemy, 'iron_pawn')) {
         return false;
       }
@@ -298,6 +388,8 @@ export class AugmentChessEngine {
         this.hasAugment(color, 'sniper_bishop') && piece.type === 'b';
       const canRookCharge =
         this.hasAugment(color, 'rook_charge') && piece.type === 'r';
+      const canRookAllyPawns =
+        this.hasAugment(color, 'rook_ally_pawns') && piece.type === 'r';
 
       for (const [dr, dc] of dirs) {
         let passedPiece = false;
@@ -315,6 +407,9 @@ export class AugmentChessEngine {
               extraCapture: chargedPawnPos ? { ...chargedPawnPos } : null
             });
           } else if (target.color === color) {
+            if (canRookAllyPawns && target.type === 'p' && !chargedPawnPos) {
+              continue;
+            }
             if ((canGhost || canSniper) && !passedPiece && !chargedPawnPos) {
               passedPiece = true;
               continue;
@@ -366,13 +461,20 @@ export class AugmentChessEngine {
       if (!forAttackCheck) {
         if (inBounds(forward1, c) && !board[forward1][c]) {
           moves.push({ fromR: r, fromC: c, toR: forward1, toC: c });
-          const canDouble = r === startRow || this.hasAugment(color, 'swift_pawns');
+          const canDouble = r === startRow || this.hasAugment(color, 'swift_pawns') || this.hasAugment(color, 'pawn_sprint');
           const forward2 = r + dir * 2;
           if (canDouble && inBounds(forward2, c) && !board[forward2][c]) {
             moves.push({
               fromR: r, fromC: c, toR: forward2, toC: c,
               doublePawnPush: Math.abs(forward2 - r) === 2
             });
+            const forward3 = r + dir * 3;
+            if (this.hasAugment(color, 'pawn_sprint') && inBounds(forward3, c) && !board[forward3][c]) {
+              moves.push({
+                fromR: r, fromC: c, toR: forward3, toC: c,
+                doublePawnPush: false
+              });
+            }
           }
         }
         // Tactical retreat
@@ -484,6 +586,9 @@ export class AugmentChessEngine {
       }
     } else if (piece.type === 'r') {
       addSlide([[-1, 0], [1, 0], [0, -1], [0, 1]]);
+      if (this.hasAugment(color, 'omni_rook')) {
+        addSlide([[-1, -1], [-1, 1], [1, -1], [1, 1]]);
+      }
       if (this.hasAugment(color, 'agile_rook')) {
         addJumps([[-1, -1], [-1, 1], [1, -1], [1, 1]]);
       }
@@ -636,11 +741,22 @@ export class AugmentChessEngine {
       }
     }
 
-    // Bonus move cannot capture enemy King directly or capture on executioner
+    // Kings can NEVER move adjacent to the enemy King
+    if (piece.type === 'k') {
+      const enemyKing = this.findKing(oppColor(piece.color));
+      if (enemyKing) {
+        pseudo = pseudo.filter(
+          (m) => Math.max(Math.abs(m.toR - enemyKing.r), Math.abs(m.toC - enemyKing.c)) > 1
+        );
+      }
+    }
+
+    // Kings are never directly captured (checkmate ends the game immediately)
+    pseudo = pseudo.filter((m) => m.capture?.type !== 'k');
+
+    // Bonus move cannot capture on executioner
     if (this.bonusMoveMode === 'executioner') {
       pseudo = pseudo.filter((m) => !m.capture && !m.extraCapture);
-    } else if (this.bonusMoveMode === 'double_action') {
-      pseudo = pseudo.filter((m) => m.capture?.type !== 'k');
     }
 
     // Filter moves that leave own king in check
@@ -773,6 +889,7 @@ export class AugmentChessEngine {
       const st = this.augmentState[color];
       if (st.flashCooldown > 0) st.flashCooldown--;
       if (st.swapCooldown > 0) st.swapCooldown--;
+      if (st.pawnSwapCooldown > 0) st.pawnSwapCooldown--;
       if (st.doubleActionCooldown > 0) st.doubleActionCooldown--;
       if (st.holyNovaCooldown > 0) st.holyNovaCooldown--;
       if (st.mirrorCooldown > 0) st.mirrorCooldown--;
@@ -782,6 +899,77 @@ export class AugmentChessEngine {
         icon: '🍷',
         text: '피의 축제! 모든 쿨타임 -1턴 & 시계 +15초'
       });
+    }
+
+    // Juggernaut (Rook capture spawns friendly pawn near king)
+    if (isCapture && piece.type === 'r' && this.hasAugment(color, 'juggernaut')) {
+      const spawned = this._spawnNearKing(color, 'p', 1);
+      if (spawned > 0) {
+        effects.push({
+          type: 'augment',
+          color,
+          icon: '🦏',
+          text: '무한 돌진! 킹 주변에 폰 1기 소환'
+        });
+      }
+    }
+
+    // Arcane Bishop (Bishop capture removes 1 adjacent orthogonal enemy pawn)
+    if (isCapture && piece.type === 'b' && this.hasAugment(color, 'arcane_bishop')) {
+      for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const nr = move.toR + dr;
+        const nc = move.toC + dc;
+        if (inBounds(nr, nc)) {
+          const adj = this.board[nr][nc];
+          if (adj && adj.color === enemy && adj.type === 'p') {
+            this.board[nr][nc] = null;
+            this.captured[color].push('p');
+            effects.push({
+              type: 'augment',
+              color,
+              icon: '💫',
+              text: '마법 탄환! 인접 적 폰 1기 추가 제거'
+            });
+            break;
+          }
+        }
+      }
+    }
+
+    // Poison Pawn (Pawn captured -> attacker also dies unless King)
+    if (
+      destTarget?.type === 'p' &&
+      this.hasAugment(enemy, 'poison_pawn') &&
+      piece.type !== 'k' &&
+      this.board[move.toR][move.toC]
+    ) {
+      this.captured[enemy].push(piece.type);
+      this.board[move.toR][move.toC] = null;
+      effects.push({
+        type: 'augment',
+        color: enemy,
+        icon: '☠️',
+        text: '맹독의 손길 발동! 폰을 잡은 기물이 중독되어 제거됩니다.'
+      });
+    }
+
+    // Necro King (major piece captured -> 50% spawn pawn near king)
+    if (
+      destTarget &&
+      destTarget.type !== 'p' &&
+      destTarget.type !== 'k' &&
+      this.hasAugment(enemy, 'necro_king') &&
+      Math.random() < 0.5
+    ) {
+      const spawned = this._spawnNearKing(enemy, 'p', 1);
+      if (spawned > 0) {
+        effects.push({
+          type: 'augment',
+          color: enemy,
+          icon: '💀',
+          text: '강령술사 발동! 킹 주변에 폰 1기 부활'
+        });
+      }
     }
 
     // Mirror Army (clone captured non-pawn/non-king piece near king, 4-turn cooldown)
@@ -994,6 +1182,17 @@ export class AugmentChessEngine {
     const { r, c, color, move, isCapture, effects } = this.pendingPromotion;
     this.board[r][c] = { type: promoType, color, moved: true };
     this.pendingPromotion = null;
+    if (this.hasAugment(color, 'promotion_master')) {
+      const spawned = this._spawnNearKing(color, 'n', 1);
+      if (spawned > 0) {
+        effects.push({
+          type: 'augment',
+          color,
+          icon: '🌟',
+          text: '영웅의 길! 승급 보너스로 나이트 1기 소환'
+        });
+      }
+    }
     return this._finalizeMove(move, { type: 'p', color }, isCapture, promoType, effects);
   }
 
@@ -1059,6 +1258,34 @@ export class AugmentChessEngine {
     if (!this.bonusMoveMode) {
       if (
         isCapture &&
+        origPiece.type === 'p' &&
+        (move.capture?.type === 'q' || move.capture?.type === 'r') &&
+        this.hasAugment(color, 'king_slayer') &&
+        this.board[move.toR][move.toC]
+      ) {
+        this.rerolls[color]++;
+        this.bonusMoveMode = 'executioner';
+        this.bonusPiecePos = { r: move.toR, c: move.toC };
+        if (this.getLegalMoves(move.toR, move.toC).length > 0) {
+          continueTurn = true;
+          effects.push({
+            type: 'augment',
+            color,
+            icon: '🗡️',
+            text: '거인 학살자! 추가 이동 및 리롤 +1회'
+          });
+        } else {
+          this.bonusMoveMode = null;
+          this.bonusPiecePos = null;
+          effects.push({
+            type: 'augment',
+            color,
+            icon: '🗡️',
+            text: '거인 학살자! 리롤 +1회'
+          });
+        }
+      } else if (
+        isCapture &&
         this.hasAugment(color, 'executioner') &&
         this.board[move.toR][move.toC] // piece survived atomic
       ) {
@@ -1110,13 +1337,23 @@ export class AugmentChessEngine {
       st.invulnerable = false; // Zhonya lasts until end of owner's next turn
       st.flashUsedThisTurn = false;
       st.swapUsedThisTurn = false;
+      st.pawnSwapUsedThisTurn = false;
       st.holyNovaUsedThisTurn = false;
       const cdStep = this.hasAugment(color, 'time_lord') ? 2 : 1;
       st.flashCooldown = Math.max(0, st.flashCooldown - cdStep);
       st.swapCooldown = Math.max(0, st.swapCooldown - cdStep);
+      st.pawnSwapCooldown = Math.max(0, st.pawnSwapCooldown - cdStep);
       st.doubleActionCooldown = Math.max(0, st.doubleActionCooldown - cdStep);
       st.holyNovaCooldown = Math.max(0, st.holyNovaCooldown - cdStep);
       st.mirrorCooldown = Math.max(0, st.mirrorCooldown - cdStep);
+
+      // If Zhonya invulnerability just expired and owner is STILL in check -> Checkmate immediately!
+      if (this.isInCheck(color)) {
+        this.gameOver = {
+          winner: enemy,
+          reason: '체크메이트'
+        };
+      }
 
       // Clone Army: spawn 1 pawn near king every 4 turns
       if (this.hasAugment(color, 'clone_army') && this.turnCounts[color] % 4 === 0) {
@@ -1134,13 +1371,13 @@ export class AugmentChessEngine {
       this.turn = enemy;
     }
 
-    // Check & Checkmate / Stalemate evaluation for the active side
+    // Check & Checkmate / Stalemate / Insufficient Material evaluation
     const targetColor = this.turn;
     const inCheck = this.isInCheck(targetColor);
     const legalNext = this.getAllLegalMoves(targetColor);
     let isMate = false;
 
-    if (legalNext.length === 0) {
+    if (!this.gameOver && legalNext.length === 0) {
       if (inCheck) {
         // Zhonya check!
         if (
@@ -1168,6 +1405,15 @@ export class AugmentChessEngine {
           reason: '스테일메이트 (무승부)'
         };
       }
+    } else if (this.gameOver?.reason === '체크메이트') {
+      isMate = true;
+    }
+
+    if (!this.gameOver && this.isInsufficientMaterial()) {
+      this.gameOver = {
+        winner: 'draw',
+        reason: '기물 부족 무승부 (킹 대 킹)'
+      };
     }
 
     const san = this._buildSan(move, origPiece, isCapture, promoChoice, inCheck, isMate);
@@ -1312,8 +1558,70 @@ export class AugmentChessEngine {
     if (removed > 0) {
       this.augmentState[color].holyNovaCooldown = 5;
       this.augmentState[color].holyNovaUsedThisTurn = true;
+      if (this.isInsufficientMaterial()) {
+        this.gameOver = {
+          winner: 'draw',
+          reason: '기물 부족 무승부 (킹 대 킹)'
+        };
+      }
     }
     return removed;
+  }
+
+  canUsePawnSwap(color) {
+    return (
+      !this.gameOver &&
+      !this.pendingAugment &&
+      !this.pendingPromotion &&
+      this.turn === color &&
+      !this.bonusMoveMode &&
+      this.hasAugment(color, 'pawn_swap') &&
+      this.augmentState[color].pawnSwapCooldown === 0 &&
+      !this.augmentState[color].pawnSwapUsedThisTurn
+    );
+  }
+
+  executePawnSwap(targetR, targetC) {
+    const color = this.turn;
+    if (!this.canUsePawnSwap(color)) return false;
+    const king = this.findKing(color);
+    if (!king) return false;
+    const target = this.board[targetR][targetC];
+    if (!target || target.color !== color || target.type !== 'p') return false;
+
+    const enemyKing = this.findKing(oppColor(color));
+    if (enemyKing && Math.max(Math.abs(targetR - enemyKing.r), Math.abs(targetC - enemyKing.c)) <= 1) {
+      return false;
+    }
+
+    const sim = cloneBoard(this.board);
+    const kPiece = sim[king.r][king.c];
+    sim[king.r][king.c] = { ...target, moved: true };
+    sim[targetR][targetC] = { ...kPiece, moved: true };
+    if (this.isInCheck(color, sim)) return false;
+
+    this.board = sim;
+    this.augmentState[color].pawnSwapCooldown = 3;
+    this.augmentState[color].pawnSwapUsedThisTurn = true;
+    return true;
+  }
+
+  isInsufficientMaterial() {
+    const pieces = { w: [], b: [] };
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const p = this.board[r][c];
+        if (!p || p.type === 'k') continue;
+        pieces[p.color].push(p.type);
+      }
+    }
+    const total = pieces.w.length + pieces.b.length;
+    if (total === 0) return true; // King vs King
+    if (total === 1) {
+      const only = pieces.w[0] || pieces.b[0];
+      return only === 'n' || only === 'b'; // K+N vs K or K+B vs K
+    }
+    return false;
   }
 
   getMaterialAdvantage() {
