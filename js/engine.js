@@ -2,6 +2,8 @@ import { getAugmentById, rollAugmentChoices } from './augments.js';
 
 export const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 export const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+export const MAX_AUGMENTS = 6;
+export const AUGMENT_INTERVAL = 5;
 
 export function makePiece(type, color, extra = {}) {
   return {
@@ -99,6 +101,9 @@ export class AugmentChessEngine {
       hydraCount: 0,
       phoenixUsed: false,
       totalKills: 0,
+      squireCooldown: 0,
+      legionStep: 0,
+      barracksToggle: false,
       doubleActionCooldown: 0,
       mirrorCooldown: 0,
       cooldowns: {}, // active skill cooldowns by augment id
@@ -112,7 +117,7 @@ export class AugmentChessEngine {
 
   triggerAugmentDraft(color) {
     const owned = this.augments[color];
-    if (owned.length >= 4) return false;
+    if (owned.length >= MAX_AUGMENTS) return false;
     const choices = rollAugmentChoices(owned, 3);
     if (choices.length === 0) return false;
     this.pendingAugment = { color, choices };
@@ -130,7 +135,15 @@ export class AugmentChessEngine {
       next = rollAugmentChoices(this.augments[color], 3);
     }
     this.pendingAugment = { color, choices: next };
-    return true;
+
+    let mercSpawned = null;
+    if (this.hasAugment(color, 'mercenary_contract')) {
+      const mType = Math.random() < 0.5 ? 'n' : 'b';
+      if (this._spawnNearKing(color, mType, 1) > 0) {
+        mercSpawned = mType;
+      }
+    }
+    return { ok: true, mercSpawned };
   }
 
   pickAugment(augmentId) {
@@ -371,6 +384,75 @@ export class AugmentChessEngine {
         color,
         icon: aug.icon,
         text: `라그나로크! 지뢰 ${placed}개 투하 & 아군 주요 기물 ${shielded}기 보호막!`
+      });
+    } else if (augmentId === 'conscription') {
+      const sp = this._spawnNearKing(color, 'p', 2);
+      effects.push({
+        type: 'augment',
+        color,
+        icon: aug.icon,
+        text: `${label} 징집령! 본진에 지원병 폰 ${sp}기 배치!`
+      });
+    } else if (augmentId === 'outpost_builder') {
+      const spP = this._spawnNearKing(color, 'p', 2, { shield: true });
+      const spB = this._spawnNearKing(color, 'b', 1);
+      effects.push({
+        type: 'augment',
+        color,
+        icon: aug.icon,
+        text: `${label} 전초기지 구축! 보호막 폰 ${spP}기 & 비숍 ${spB}기 합류!`
+      });
+    } else if (augmentId === 'mercenary_contract') {
+      this.rerolls[color] += 2;
+      effects.push({
+        type: 'augment',
+        color,
+        icon: aug.icon,
+        text: `${label} 용병 고용 계약! 리롤 +2회 획득 (리롤마다 용병 합류)`
+      });
+    } else if (augmentId === 'cavalry_reinforce') {
+      this._spawnNearKing(color, 'n', 1);
+      effects.push({
+        type: 'augment',
+        color,
+        icon: aug.icon,
+        text: `${label} 기병대 지속 증원! 선봉 나이트 1기 합류!`
+      });
+    } else if (augmentId === 'supply_drop') {
+      const spR = this._spawnNearKing(color, 'r', 1);
+      const spP = this._spawnNearKing(color, 'p', 2, { shield: true });
+      effects.push({
+        type: 'augment',
+        color,
+        icon: aug.icon,
+        text: `${label} 전략 보급 투하! 룩 ${spR}기 & 보호막 폰 ${spP}기 배치!`
+      });
+    } else if (augmentId === 'legion_gate') {
+      this._spawnNearKing(color, 'n', 1);
+      effects.push({
+        type: 'augment',
+        color,
+        icon: aug.icon,
+        text: `${label} 차원 군단문 가동! 3턴마다 순차 지원군이 도착합니다!`
+      });
+    } else if (augmentId === 'undying_legion') {
+      this._spawnNearKing(color, 'n', 1);
+      this._spawnNearKing(color, 'b', 1);
+      effects.push({
+        type: 'augment',
+        color,
+        icon: aug.icon,
+        text: `${label} 불멸의 군세! 나이트·비숍 합류 및 전사자 환생 활성화!`
+      });
+    } else if (augmentId === 'twin_queens_guard') {
+      this._spawnNearKing(color, 'r', 1, { shield: true });
+      this._spawnNearKing(color, 'b', 1, { shield: true });
+      this._spawnNearKing(color, 'n', 1, { shield: true });
+      effects.push({
+        type: 'augment',
+        color,
+        icon: aug.icon,
+        text: `${label} 왕실 총동원령! 보호막 룩·비숍·나이트 3기 동시 소환!`
       });
     }
   }
@@ -1580,6 +1662,62 @@ export class AugmentChessEngine {
       }
     }
 
+    // Squire Training (Knight/Bishop entering center rows 2..5 leaves escort pawn behind)
+    if (
+      (piece.type === 'n' || piece.type === 'b') &&
+      landR >= 2 &&
+      landR <= 5 &&
+      this.hasAugment(color, 'squire_training') &&
+      this.augmentState[color].squireCooldown === 0 &&
+      !this.board[move.fromR][move.fromC]
+    ) {
+      this.board[move.fromR][move.fromC] = makePiece('p', color, { moved: true });
+      this.augmentState[color].squireCooldown = 3;
+      effects.push({
+        type: 'augment',
+        color,
+        icon: '🛡️',
+        text: '종자 육성! 진출한 자리에 호위 폰 1기를 남겼습니다.'
+      });
+    }
+
+    // Field Hospital (65% chance slain N/B/R evacuates to home back ranks)
+    if (
+      destTarget &&
+      (destTarget.type === 'n' || destTarget.type === 'b' || destTarget.type === 'r') &&
+      this.hasAugment(enemy, 'field_hospital') &&
+      Math.random() < 0.65
+    ) {
+      const homeRows = enemy === 'w' ? [7, 6] : [0, 1];
+      const evacPos = this._findRandomEmpty(homeRows, [0, 1, 2, 3, 4, 5, 6, 7]);
+      if (evacPos) {
+        this.board[evacPos.r][evacPos.c] = makePiece(destTarget.type, enemy, { moved: true, frozen: 1 });
+        effects.push({
+          type: 'augment',
+          color: enemy,
+          icon: '⛺',
+          text: '야전 병원! 쓰러진 기물이 본진으로 긴급 후송되어 생존했습니다!'
+        });
+      }
+    }
+
+    // Undying Legion (slain major piece reincarnates as shielded pawn near King)
+    if (
+      destTarget &&
+      destTarget.type !== 'p' &&
+      destTarget.type !== 'k' &&
+      this.hasAugment(enemy, 'undying_legion')
+    ) {
+      if (this._spawnNearKing(enemy, 'p', 1, { shield: true }) > 0) {
+        effects.push({
+          type: 'augment',
+          color: enemy,
+          icon: '⚰️',
+          text: '불멸의 군세! 전사한 기물이 보호막 방패병으로 환생했습니다!'
+        });
+      }
+    }
+
     // Defender on-death augments
     if (destTarget?.type === 'p' && this.hasAugment(enemy, 'hydra_pawn') && this.augmentState[enemy].hydraCount < 4) {
       let heads = 0;
@@ -2111,6 +2249,7 @@ export class AugmentChessEngine {
       const cdStep = this.hasAugment(color, 'time_lord') ? 2 : 1;
       st.doubleActionCooldown = Math.max(0, st.doubleActionCooldown - cdStep);
       st.mirrorCooldown = Math.max(0, st.mirrorCooldown - cdStep);
+      st.squireCooldown = Math.max(0, st.squireCooldown - cdStep);
       for (const k of Object.keys(st.cooldowns)) {
         st.cooldowns[k] = Math.max(0, st.cooldowns[k] - cdStep);
       }
@@ -2129,6 +2268,43 @@ export class AugmentChessEngine {
       const tc = this.turnCounts[color];
       if (this.hasAugment(color, 'scout_flare') && tc % 3 === 0) {
         this._markRandomEnemy(color);
+      }
+
+      if (this.hasAugment(color, 'conscription') && tc % 5 === 0) {
+        if (this._spawnNearKing(color, 'p', 1) > 0) {
+          effects.push({
+            type: 'augment',
+            color,
+            icon: '📯',
+            text: `${color === 'w' ? '백' : '흑'} 징집령! 본진에 지원병 폰 합류!`
+          });
+        }
+      }
+
+      if (this.hasAugment(color, 'cavalry_reinforce') && tc % 5 === 0) {
+        if (this._spawnNearKing(color, 'n', 1) > 0) {
+          effects.push({
+            type: 'augment',
+            color,
+            icon: '🐎',
+            text: `${color === 'w' ? '백' : '흑'} 기병대 증원! 나이트 1기가 전장에 합류!`
+          });
+        }
+      }
+
+      if (this.hasAugment(color, 'legion_gate') && tc % 3 === 0) {
+        const cycle = ['p', 'n', 'b', 'r'];
+        const names = { p: '폰', n: '나이트', b: '비숍', r: '룩' };
+        const unit = cycle[st.legionStep % cycle.length];
+        st.legionStep++;
+        if (this._spawnNearKing(color, unit, 1) > 0) {
+          effects.push({
+            type: 'augment',
+            color,
+            icon: '⛩️',
+            text: `차원 군단문 개방! 지원군 [${names[unit]}] 1기 소환!`
+          });
+        }
       }
 
       if (this.hasAugment(color, 'clone_army') && tc % 4 === 0) {
@@ -2288,7 +2464,7 @@ export class AugmentChessEngine {
 
     if (!continueTurn && !this.gameOver) {
       const tc = this.turnCounts[this.turn];
-      if (tc > 0 && tc % 6 === 0 && this.augments[this.turn].length < 4) {
+      if (tc > 0 && tc % AUGMENT_INTERVAL === 0 && this.augments[this.turn].length < MAX_AUGMENTS) {
         this.triggerAugmentDraft(this.turn);
       }
     }
@@ -2360,6 +2536,8 @@ export class AugmentChessEngine {
           } else if (skillId === 'mind_control' && p && p.color === enemy && (p.type === 'p' || p.type === 'n' || p.type === 'b')) {
             const inMyHalf = color === 'w' ? r >= 4 : r <= 3;
             if (inMyHalf) targets.push({ r, c });
+          } else if (skillId === 'royal_barracks' && p && p.color === color && p.type === 'r') {
+            targets.push({ r, c });
           }
         }
       }
@@ -2431,6 +2609,43 @@ export class AugmentChessEngine {
       const fz = this._freezeRandomEnemies(color, 2);
       commitCooldown();
       return { ok: true, msg: `📜 황제의 칙령! 아군 보호막 ${sh}개 & 적 ${fz}기 빙결!` };
+    }
+
+    if (skillId === 'resurrection_altar') {
+      const fallen = this.captured[enemy];
+      let reviveType = 'n';
+      if (fallen.length > 0) {
+        let bestIdx = 0;
+        let bestVal = -1;
+        for (let i = 0; i < fallen.length; i++) {
+          const v = PIECE_VALUES[fallen[i]] || 0;
+          if (v > bestVal) {
+            bestVal = v;
+            bestIdx = i;
+          }
+        }
+        reviveType = fallen.splice(bestIdx, 1)[0];
+      }
+      const sp = this._spawnNearKing(color, reviveType, 1, { shield: true });
+      if (sp === 0) return { ok: false, msg: '부활시킬 빈 공간이 없습니다.' };
+      const names = { p: '폰', n: '나이트', b: '비숍', r: '룩', q: '퀸' };
+      commitCooldown();
+      return { ok: true, msg: `🕊️ 부활의 제단! 전사한 [${names[reviveType]}]이(가) 보호막을 두르고 부활!` };
+    }
+
+    if (skillId === 'royal_barracks') {
+      if (!sourcePos) return { ok: false };
+      const rook = this.board[sourcePos.r][sourcePos.c];
+      if (!rook || rook.color !== color || rook.type !== 'r') return { ok: false };
+      const unitType = st.barracksToggle ? 'b' : 'n';
+      const pos = this._spawnNearestEmpty(sourcePos.r, sourcePos.c, color, unitType);
+      if (!pos) return { ok: false, msg: '선택한 룩 주변에 배치할 빈 칸이 없습니다.' };
+      st.barracksToggle = !st.barracksToggle;
+      commitCooldown();
+      return {
+        ok: true,
+        msg: `🏰 왕립 병영! 룩 곁에 [${unitType === 'n' ? '나이트' : '비숍'}] 1기를 생산 배치했습니다!`
+      };
     }
 
     if (skillId === 'chronobreak') {

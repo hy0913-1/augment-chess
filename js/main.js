@@ -1,5 +1,5 @@
 import { AUGMENTS, AUGMENT_TIERS, getAugmentById } from './augments.js';
-import { AugmentChessEngine, FILES, oppColor } from './engine.js';
+import { AUGMENT_INTERVAL, AugmentChessEngine, FILES, MAX_AUGMENTS, oppColor } from './engine.js';
 import { getPieceSVG } from './pieces.js';
 import { soundFX } from './sound.js';
 
@@ -40,7 +40,10 @@ const state = {
   guideTier: 'all',
   guideQuery: '',
   lastAnimateMove: null, // { from, to }
-  drag: null // { fromR, fromC, piece, moved }
+  drag: null, // { fromR, fromC, piece, moved }
+  pendingAugPickId: null,
+  lastDraftSig: null,
+  augModalOpenedAt: 0
 };
 
 // DOM references
@@ -412,11 +415,11 @@ function renderSidebar() {
   }
 
   const currentRound = Math.min(engine.turnCounts.w, engine.turnCounts.b) + 1;
-  const nextAugIn = 6 - (engine.turnCounts[engine.turn] % 6);
-  const allPicked = engine.augments[engine.turn].length >= 4;
+  const nextAugIn = AUGMENT_INTERVAL - (engine.turnCounts[engine.turn] % AUGMENT_INTERVAL);
+  const allPicked = engine.augments[engine.turn].length >= MAX_AUGMENTS;
   elRound.textContent = allPicked
-    ? `${currentRound}턴 · 증강 완료`
-    : `${currentRound}턴 · 다음 증강 ${nextAugIn}턴`;
+    ? `${currentRound}턴 · 증강 6/6 완료`
+    : `${currentRound}턴 · 다음 증강 ${nextAugIn}턴 (${engine.augments[engine.turn].length}/${MAX_AUGMENTS})`;
 
   // Moves Tab
   elHistory.innerHTML = '';
@@ -449,15 +452,27 @@ function renderSidebar() {
 function renderAugmentModal() {
   if (!engine.pendingAugment) {
     elAugModal.classList.add('hidden');
+    state.lastDraftSig = null;
+    state.pendingAugPickId = null;
     return;
   }
 
   const { color, choices } = engine.pendingAugment;
+  const sig = `${color}:${choices.map((c) => c.id).join(',')}`;
+  if (sig !== state.lastDraftSig) {
+    state.lastDraftSig = sig;
+    state.pendingAugPickId = null;
+    state.augModalOpenedAt = performance.now();
+  }
+
   const topColor = state.flipped ? 'w' : 'b';
   elAugModal.classList.remove('hidden');
   elAugModalCard.classList.toggle('rotated-180', state.tabletop && color === topColor);
+  const slotNum = engine.augments[color].length + 1;
   elAugPlayerBadge.textContent =
-    color === 'w' ? '♔ 백 (White) 전술 증강 선택' : '♚ 흑 (Black) 전술 증강 선택';
+    color === 'w'
+      ? `♔ 백 (White) 증강 선택 (${slotNum}/${MAX_AUGMENTS})`
+      : `♚ 흑 (Black) 증강 선택 (${slotNum}/${MAX_AUGMENTS})`;
 
   elRerollCount.textContent = engine.rerolls[color];
   elRerollBtn.disabled = engine.rerolls[color] <= 0;
@@ -465,8 +480,10 @@ function renderAugmentModal() {
   elAugChoices.innerHTML = '';
   for (const aug of choices) {
     const tierInfo = AUGMENT_TIERS[aug.tier];
+    const isSelected = state.pendingAugPickId === aug.id;
     const card = document.createElement('button');
-    card.className = `aug-card tier-${aug.tier}`;
+    card.type = 'button';
+    card.className = `aug-card tier-${aug.tier} ${isSelected ? 'selected-confirm' : ''}`;
     card.innerHTML = `
       <div class="aug-card-meta">
         <span class="aug-tier-tag">${tierInfo.badge}</span>
@@ -475,8 +492,26 @@ function renderAugmentModal() {
       <div class="aug-card-icon">${aug.icon}</div>
       <div class="aug-card-title">${aug.name}</div>
       <div class="aug-card-desc">${aug.desc}</div>
+      <div class="aug-confirm-pill ${isSelected ? 'active' : ''}">
+        ${isSelected ? '✓ 한 번 더 눌러 선택 확정' : '탭하여 선택'}
+      </div>
     `;
-    card.addEventListener('click', () => {
+    card.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      // Block accidental ghost clicks immediately after board move opens modal
+      if (performance.now() - state.augModalOpenedAt < 380) return;
+
+      // 1st tap: highlight card for confirmation
+      if (state.pendingAugPickId !== aug.id) {
+        state.pendingAugPickId = aug.id;
+        soundFX.move();
+        renderAugmentModal();
+        return;
+      }
+
+      // 2nd tap on the same card: confirm pick!
+      state.pendingAugPickId = null;
       const res = engine.pickAugment(aug.id);
       soundFX.augmentPick(aug.tier);
       if (res?.effects?.length) {
@@ -659,6 +694,7 @@ function handlePointerDown(e, r, c) {
   // Check if tapping a legal destination of already-selected piece
   const moveMatch = state.legalMoves.find((m) => m.toR === r && m.toC === c);
   if (moveMatch) {
+    e.preventDefault();
     executeBoardMove(moveMatch, true);
     return;
   }
@@ -824,9 +860,17 @@ document.getElementById('btnSound').addEventListener('click', (e) => {
 });
 
 elRerollBtn.addEventListener('click', () => {
-  if (engine.rerollAugmentDraft()) {
+  const res = engine.rerollAugmentDraft();
+  if (res) {
+    state.pendingAugPickId = null;
     soundFX.augmentOpen();
-    renderAugmentModal();
+    if (res.mercSpawned) {
+      const mName = res.mercSpawned === 'n' ? '나이트' : '비숍';
+      const msg = `🪙 용병 고용 계약! 리롤과 함께 아군 [${mName}] 1기가 본진에 합류했습니다!`;
+      showToast(msg, 3200);
+      pushEffectLogs([{ icon: '🪙', text: msg }]);
+    }
+    render();
   }
 });
 

@@ -1,4 +1,4 @@
-// 100 Creative Tactical Augments (34 Silver · 33 Gold · 33 Prism)
+// 112 Creative Tactical Augments (38 Silver · 37 Gold · 37 Prism)
 // Every augment bends chess geometry, status effects, formations, or battlefield terrain.
 
 export const AUGMENT_TIERS = {
@@ -282,6 +282,38 @@ export const AUGMENTS = [
     icon: '🎯',
     name: '현상수배 표식',
     desc: '3턴마다 무작위 적 기물에 표식(🎯)을 찍습니다. 표식 기물을 잡으면 공격자에 보호막(🛡️)과 리롤 +2 부여!'
+  },
+  {
+    id: 'conscription',
+    tier: 'silver',
+    category: '증원',
+    icon: '📯',
+    name: '징집령',
+    desc: '즉시 본진 빈 칸에 아군 폰 2기를 배치하고, 이후 매 5턴마다 지원병 폰 1기가 본진에 계속 합류합니다!'
+  },
+  {
+    id: 'squire_training',
+    tier: 'silver',
+    category: '증원',
+    icon: '🛡️',
+    name: '종자 육성',
+    desc: '3턴마다 내 나이트·비숍이 중앙(3~6행)으로 진출하면 출발했던 자리에 호위 폰 1기를 남깁니다!'
+  },
+  {
+    id: 'outpost_builder',
+    tier: 'silver',
+    category: '증원',
+    icon: '🏕️',
+    name: '전초기지 구축',
+    desc: '즉시 내 킹 주변 빈 칸에 보호막(🛡️)을 가진 방패병 폰 2기와 비숍 1기를 함께 소환합니다!'
+  },
+  {
+    id: 'mercenary_contract',
+    tier: 'silver',
+    category: '증원',
+    icon: '🪙',
+    name: '용병 고용 계약',
+    desc: '즉시 리롤 +2회를 얻고, 증강 새로고침(리롤)을 누를 때마다 본진에 아군 나이트 또는 비숍 1기가 합류합니다!'
   },
 
   // =========================================================================
@@ -570,6 +602,42 @@ export const AUGMENTS = [
     icon: '🗝️',
     name: '주문 도둑',
     desc: '상대가 보유한 증강 중 내가 없는 증강 1개를 즉시 복제해 함께 획득합니다! (없으면 리롤 +3 & 보호막 부여)'
+  },
+  {
+    id: 'cavalry_reinforce',
+    tier: 'gold',
+    category: '증원',
+    icon: '🐎',
+    name: '기병대 지속 증원',
+    desc: '즉시 내 킹 주변에 나이트 1기를 소환하고, 이후 매 5턴마다 아군 나이트 1기가 전장에 추가 증원됩니다!'
+  },
+  {
+    id: 'field_hospital',
+    tier: 'gold',
+    category: '증원',
+    icon: '⛺',
+    name: '야전 병원',
+    desc: '내 나이트·비숍·룩이 잡힐 때마다 65% 확률로 전사하지 않고 본진 끝줄 빈 칸으로 후송(1턴 빙결)되어 생존합니다!'
+  },
+  {
+    id: 'royal_barracks',
+    tier: 'gold',
+    category: '액티브',
+    icon: '🏰',
+    name: '왕립 병영',
+    desc: '[액티브 4턴] 내 룩을 클릭하면 그 룩 주변 빈 칸에 나이트 또는 비숍 1기를 즉시 생산·배치합니다!',
+    active: true,
+    cooldown: 4,
+    skillType: 'target',
+    skillLabel: '🏰 병영'
+  },
+  {
+    id: 'supply_drop',
+    tier: 'gold',
+    category: '증원',
+    icon: '📦',
+    name: '전략 보급 투하',
+    desc: '획득 즉시 내 진영 빈 칸에 공성 룩 1기와 보호막(🛡️) 보병 폰 2기를 한꺼번에 투하합니다!'
   },
 
   // =========================================================================
@@ -862,6 +930,42 @@ export const AUGMENTS = [
     icon: '🌋',
     name: '라그나로크',
     desc: '전장 빈 칸 4곳에 화염 지뢰를 투하하고, 내 모든 주요 기물(퀸·룩·비숍·나이트)에 보호막(🛡️)을 부여합니다!'
+  },
+  {
+    id: 'legion_gate',
+    tier: 'prism',
+    category: '증원',
+    icon: '⛩️',
+    name: '차원 군단문',
+    desc: '즉시 나이트 1기를 소환하고, 매 3턴마다 본진에 [폰 → 나이트 → 비숍 → 룩] 순서로 지원군이 계속 소환됩니다!'
+  },
+  {
+    id: 'undying_legion',
+    tier: 'prism',
+    category: '증원',
+    icon: '⚰️',
+    name: '불멸의 군세',
+    desc: '즉시 나이트·비숍을 1기씩 소환하며, 내 주요 기물이 잡힐 때마다 킹 주변에 보호막(🛡️) 폰으로 끝없이 환생합니다!'
+  },
+  {
+    id: 'twin_queens_guard',
+    tier: 'prism',
+    category: '증원',
+    icon: '👑',
+    name: '왕실 총동원령',
+    desc: '획득 즉시 내 킹 주변 빈 칸에 보호막(🛡️)을 두른 정예 룩 1기, 비숍 1기, 나이트 1기를 동시 소환합니다!'
+  },
+  {
+    id: 'resurrection_altar',
+    tier: 'prism',
+    category: '액티브',
+    icon: '🕊️',
+    name: '부활의 제단',
+    desc: '[액티브 5턴] 지금까지 전사한 내 기물 중 가장 가치가 높은 기물 1기를 보호막(🛡️) 상태로 킹 곁에 부활시킵니다!',
+    active: true,
+    cooldown: 5,
+    skillType: 'instant',
+    skillLabel: '🕊️ 부활'
   }
 ];
 
